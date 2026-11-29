@@ -421,8 +421,10 @@ def emit(obj):
 
 # ---------------- subcommands ----------------
 def cmd_new(a, cwd):
-    fd = feats_dir(cwd)
     name = a.name
+    if "/" in name:
+        fail(f"feature name '{name}' has a '/': pass name '{name.rsplit('/', 1)[-1]}' with --branch={name}")
+    fd = feats_dir(cwd)
     fdir = os.path.join(fd, name)
     if os.path.exists(os.path.join(fdir, "meta.json")):
         fail(f"feature '{name}' already exists ({fdir})")
