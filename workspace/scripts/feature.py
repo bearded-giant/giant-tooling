@@ -625,6 +625,9 @@ def cmd_complete(a, cwd):
 
     reindex, _ = reindex_and_pin(cwd, name)
     fe = entry.get("frontend") or {}
+    # an entry written by hand holds the counterpart's branch name alone
+    if not isinstance(fe, dict):
+        fe = {"enabled": True, "branch": fe, "worktree": "its own worktree"}
     paired = fe.get("worktree") if fe.get("enabled") else None
     emit({"verb": "complete", "feature": name, "from": prev, "status": "complete", "quick": a.quick,
           "merge": merge, "index_updated": idx, "reindex": reindex,
