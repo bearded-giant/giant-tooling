@@ -198,6 +198,10 @@ export function SessionHub(arg1) {
   return window['go']['main']['App']['SessionHub'](arg1);
 }
 
+export function SessionImages(arg1) {
+  return window['go']['main']['App']['SessionImages'](arg1);
+}
+
 export function SessionLengthStats(arg1) {
   return window['go']['main']['App']['SessionLengthStats'](arg1);
 }

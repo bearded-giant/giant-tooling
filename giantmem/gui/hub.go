@@ -88,6 +88,11 @@ func (a *App) SessionToolCalls(sessionID, agent string) ([]hub.ToolUse, error) {
 	return hub.QueryToolUses(a.archive, hub.ToolQuery{SessionID: sessionID, Agent: agent, WithIO: true})
 }
 
+func (a *App) SessionImages(sessionID string) ([]hub.Image, error) {
+	transcript, _ := a.TranscriptForSession(sessionID)
+	return hub.SessionImages(a.archive, archiveBase(), transcript, sessionID)
+}
+
 // ToolMix ranks the last `days` days of tool calls, MCP tools folded per server.
 func (a *App) ToolMix(days int) ([]hub.ToolCount, error) {
 	if a.archive == nil {

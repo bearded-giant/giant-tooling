@@ -41,6 +41,7 @@ import {
   SearchToolUses,
   SessionFacets,
   SessionHub,
+  SessionImages,
   SessionLengthStats,
   SessionPathByID,
   SessionReports,
@@ -3774,7 +3775,7 @@ function SessionDetail({
     () => (turns || []).reduce((acc, t) => acc + t.toolCount, 0),
     [turns],
   );
-  const [sub, setSub] = useState<"transcript" | "tools" | "files" | "links">("transcript");
+  const [sub, setSub] = useState<"transcript" | "tools" | "files" | "images" | "links">("transcript");
   useEffect(() => {
     if (focus?.kind === "tool") setSub("tools");
     else if (focus?.kind === "file") setSub("files");
@@ -3786,6 +3787,16 @@ function SessionDetail({
     SessionHub(sessionId)
       .then(setHubData)
       .catch(() => setHubData(null));
+  }, [sessionId]);
+  const [images, setImages] = useState<hub.Image[] | null>(null);
+  const [imagesErr, setImagesErr] = useState("");
+  useEffect(() => {
+    setImages(null);
+    setImagesErr("");
+    if (!sessionId) return;
+    SessionImages(sessionId)
+      .then((r) => setImages(r || []))
+      .catch((e: unknown) => setImagesErr(String(e)));
   }, [sessionId]);
   const fileCount = hubData?.bundle?.files?.length || 0;
   const linkCount = hubData?.links?.length || 0;
@@ -3817,12 +3828,16 @@ function SessionDetail({
         <button className={sub === "files" ? "active" : ""} onClick={() => setSub("files")}>
           files ({fileCount})
         </button>
+        <button className={sub === "images" ? "active" : ""} onClick={() => setSub("images")}>
+          images{images ? ` (${images.length})` : ""}
+        </button>
         <button className={sub === "links" ? "active" : ""} onClick={() => setSub("links")}>
           links ({linkCount})
         </button>
       </div>
       {sub === "tools" && <SessionToolsPanel sessionId={sessionId} agents={hubData?.agents || []} focus={focus} />}
       {sub === "files" && <SessionFilesPanel sessionId={sessionId} bundle={hubData?.bundle} error={hubData?.bundleError} focus={focus} />}
+      {sub === "images" && <SessionImagesPanel images={images} error={imagesErr} />}
       {sub === "links" && <SessionLinksPanel links={hubData?.links || []} />}
       {sub === "transcript" && (
       <>
@@ -4539,13 +4554,92 @@ function SessionFilesPanel({
             {head?.truncated && <span className="row-meta">showing first 512 KB of {Math.round(head.size / 1024)} KB</span>}
           </div>
           {!head && <div className="detail-empty">loading…</div>}
-          {head?.binary && <div className="detail-empty">binary file</div>}
+          {head?.binary &&
+            (isImagePath(sel.path) ? (
+              <img className="image-full" src={imageURL(sel.abs_path)} alt={sel.path} />
+            ) : (
+              <div className="detail-empty">binary file</div>
+            ))}
           {head && !head.binary && head.content.length > 150000 && <pre className="hub-pre">{head.content}</pre>}
           {head && !head.binary && head.content.length <= 150000 && (
             <ReactMarkdown rehypePlugins={[rehypeHighlight as any]}>{fenced(sel.path, head.content)}</ReactMarkdown>
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+function isImagePath(p: string): boolean {
+  return /\.(png|jpe?g|gif|webp)$/i.test(p);
+}
+
+function imageURL(path: string, index?: number): string {
+  const q = new URLSearchParams({ path });
+  if (index !== undefined) q.set("index", String(index));
+  return `/session-image?${q}`;
+}
+
+function sessionImageURL(im: hub.Image): string {
+  return im.source === "file" ? imageURL(im.path) : imageURL(im.path, im.index);
+}
+
+function sessionImageLabel(im: hub.Image): string {
+  if (im.source === "file") return im.file || shortPath(im.path);
+  const who = im.source === "agent" ? `agent ${(im.agent_id || "").slice(0, 8)} · ` : "";
+  return `${who}${im.tool || "pasted"}${im.ts ? ` · ${clock(im.ts)}` : ""}`;
+}
+
+function SessionImagesPanel({ images: imgs, error }: { images: hub.Image[] | null; error: string }) {
+  const [sel, setSel] = useState<hub.Image | null>(null);
+  useEffect(() => setSel(null), [imgs]);
+  if (error) return <div className="detail-empty">{error}</div>;
+  if (!imgs) return <div className="detail-empty">loading…</div>;
+  if (imgs.length === 0) return <div className="detail-empty">no images in this session</div>;
+  return (
+    <div className="hub-panel">
+      <div className="row-meta">
+        {imgs.length} image{imgs.length === 1 ? "" : "s"}
+      </div>
+      {sel && (
+        <div className="hub-viewer">
+          <div className="meta">
+            <strong>{sessionImageLabel(sel)}</strong>
+            <span className="row-meta">{sel.size >= 1024 ? `${Math.round(sel.size / 1024)} KB` : `${sel.size} B`}</span>
+            {sel.source === "file" ? (
+              <>
+                <CopyButton text={sel.path} label="copy absolute path" />
+                <button className="mini-btn" onClick={() => OpenPath(sel.path, false)}>
+                  open
+                </button>
+                <button className="mini-btn" onClick={() => OpenPath(sel.path, true)}>
+                  reveal in Finder
+                </button>
+              </>
+            ) : (
+              <CopyButton text={sel.path} label="copy transcript path" />
+            )}
+            <button className="mini-btn" onClick={() => setSel(null)}>
+              close
+            </button>
+          </div>
+          <img className="image-full" src={sessionImageURL(sel)} alt={sessionImageLabel(sel)} />
+        </div>
+      )}
+      <div className="image-grid">
+        {imgs.map((im) => (
+          <figure
+            key={`${im.path}#${im.index}`}
+            data-nav
+            className={`image-tile ${sel === im ? "selected" : ""}`}
+            onClick={() => setSel(sel === im ? null : im)}
+            title={im.source === "file" ? im.path : `${im.path} #${im.index}`}
+          >
+            <img loading="lazy" src={sessionImageURL(im)} alt="" />
+            <figcaption>{sessionImageLabel(im)}</figcaption>
+          </figure>
+        ))}
+      </div>
     </div>
   );
 }

@@ -241,6 +241,34 @@ export namespace hub {
 	        this.active_sec = source["active_sec"];
 	    }
 	}
+	export class Image {
+	    source: string;
+	    agent_id?: string;
+	    tool?: string;
+	    ts?: string;
+	    file?: string;
+	    path: string;
+	    index: number;
+	    media_type: string;
+	    size: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Image(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.source = source["source"];
+	        this.agent_id = source["agent_id"];
+	        this.tool = source["tool"];
+	        this.ts = source["ts"];
+	        this.file = source["file"];
+	        this.path = source["path"];
+	        this.index = source["index"];
+	        this.media_type = source["media_type"];
+	        this.size = source["size"];
+	    }
+	}
 	export class LengthSummary {
 	    project: string;
 	    sessions: number;
@@ -470,26 +498,6 @@ export namespace main {
 	        this.updated_at = source["updated_at"];
 	    }
 	}
-	export class DoitSync {
-	    mode: string;
-	    online: boolean;
-	    queue: number;
-	    conflicts: number;
-	    error: string;
-
-	    static createFrom(source: any = {}) {
-	        return new DoitSync(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.mode = source["mode"];
-	        this.online = source["online"];
-	        this.queue = source["queue"];
-	        this.conflicts = source["conflicts"];
-	        this.error = source["error"];
-	    }
-	}
 	export class DoitTwin {
 	    list: string;
 	    id: string;
@@ -605,6 +613,26 @@ export namespace main {
 		}
 	}
 	
+	export class DoitSync {
+	    mode: string;
+	    online: boolean;
+	    queue: number;
+	    conflicts: number;
+	    error: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DoitSync(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.online = source["online"];
+	        this.queue = source["queue"];
+	        this.conflicts = source["conflicts"];
+	        this.error = source["error"];
+	    }
+	}
 	
 	
 	export class FacetCountsResult {

@@ -1559,6 +1559,47 @@
 .hub-viewer {
   margin-top: 10px;
 }
+.image-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.image-tile {
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-2);
+  cursor: pointer;
+}
+.image-tile:hover,
+.image-tile.selected {
+  border-color: var(--accent);
+}
+.image-tile img {
+  display: block;
+  width: 100%;
+  height: 130px;
+  object-fit: contain;
+  background: var(--bg-3);
+  border-radius: 4px;
+}
+.image-tile figcaption {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.image-full {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  margin-top: 8px;
+  border-radius: 6px;
+}
 .hub-pre {
   white-space: pre;
   overflow: auto;

@@ -106,6 +106,8 @@ export function SessionFacets(arg1:string,arg2:string):Promise<main.SessionFacet
 
 export function SessionHub(arg1:string):Promise<main.SessionHubData>;
 
+export function SessionImages(arg1:string):Promise<Array<hub.Image>>;
+
 export function SessionLengthStats(arg1:number):Promise<Array<hub.LengthSummary>>;
 
 export function SessionPathByID(arg1:string):Promise<string>;
