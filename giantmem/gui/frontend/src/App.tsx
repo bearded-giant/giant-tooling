@@ -3460,6 +3460,7 @@ type ContentBlock =
       id?: string;
       result?: string;
       isError?: boolean;
+      images?: string[];
     }
   | { type: "tool_result"; content: any; tool_use_id?: string; is_error?: boolean }
   | { type: "thinking"; thinking: string }
@@ -3516,13 +3517,17 @@ function parseJSONL(raw: string): SessionTurn[] {
   }
   // pair tool_use with its tool_result by tool_use_id, then drop the
   // standalone result blocks. devtools-style nesting.
-  const resultByID = new Map<string, { text: string; isError: boolean }>();
+  const resultByID = new Map<
+    string,
+    { text: string; isError: boolean; images: string[] }
+  >();
   for (const t of turns) {
     for (const b of t.blocks) {
       if (b.type === "tool_result" && b.tool_use_id) {
         resultByID.set(b.tool_use_id, {
           text: stringifyResult(b.content),
           isError: !!b.is_error,
+          images: resultImages(b.content),
         });
       }
     }
@@ -3533,7 +3538,7 @@ function parseJSONL(raw: string): SessionTurn[] {
         if (b.type === "tool_call") {
           const r = b.id ? resultByID.get(b.id) : undefined;
           return r
-            ? { ...b, result: r.text, isError: r.isError }
+            ? { ...b, result: r.text, isError: r.isError, images: r.images }
             : b;
         }
         return b;
@@ -3558,7 +3563,8 @@ function parseJSONL(raw: string): SessionTurn[] {
       if (b.type === "text" && b.text.trim() !== "") return true;
       if (
         b.type === "tool_result" &&
-        stringifyResult(b.content).trim() !== ""
+        (stringifyResult(b.content).trim() !== "" ||
+          resultImages(b.content).length > 0)
       ) {
         return true;
       }
@@ -3588,12 +3594,28 @@ function stringifyResult(content: any): string {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
     return content
+      .filter((c: any) => c?.type !== "image")
       .map((c: any) =>
         typeof c === "string" ? c : c?.text || JSON.stringify(c, null, 2),
       )
       .join("\n");
   }
   return JSON.stringify(content, null, 2);
+}
+
+function imageSrc(c: any): string | null {
+  if (c?.source?.type === "base64" && c.source.data)
+    return `data:${c.source.media_type};base64,${c.source.data}`;
+  if (c?.source?.type === "url" && c.source.url) return c.source.url;
+  return null;
+}
+
+function resultImages(content: any): string[] {
+  if (!Array.isArray(content)) return [];
+  return content
+    .filter((c: any) => c?.type === "image")
+    .map(imageSrc)
+    .filter((s): s is string => !!s);
 }
 
 function extractBlocks(obj: any): ContentBlock[] {
@@ -3625,11 +3647,10 @@ function extractBlocks(obj: any): ContentBlock[] {
         };
       case "thinking":
         return { type: "thinking", thinking: String(c.thinking ?? "") };
-      case "image":
-        if (c.source?.type === "base64" && c.source.data)
-          return { type: "image", src: `data:${c.source.media_type};base64,${c.source.data}` };
-        if (c.source?.type === "url" && c.source.url) return { type: "image", src: c.source.url };
-        return { type: "unknown", raw: c };
+      case "image": {
+        const src = imageSrc(c);
+        return src ? { type: "image", src } : { type: "unknown", raw: c };
+      }
       default:
         return { type: "unknown", raw: c };
     }
@@ -4041,6 +4062,9 @@ function BlockView({
               statusColor={block.isError ? "danger" : "success"}
             />
           )}
+          {block.images?.map((src, i) => (
+            <img key={i} className="turn-image" src={src} alt="tool result image" />
+          ))}
         </div>
       </details>
     );
@@ -4057,6 +4081,9 @@ function BlockView({
           <span className="chip tool">tool_result</span>
         </summary>
         <ToolSection title="Output" body={stringifyResult(block.content)} mono />
+        {resultImages(block.content).map((src, i) => (
+          <img key={i} className="turn-image" src={src} alt="tool result image" />
+        ))}
       </details>
     );
   }
