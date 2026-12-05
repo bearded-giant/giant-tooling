@@ -775,7 +775,11 @@ def cmd_next(a, cwd):
     dag = _load_dag()
 
     def done(typ):
-        return "done" in present.get(typ, set())
+        statuses = present.get(typ, set())
+        # proposal status tracks the feature lifecycle (in_progress, paused) and reads "done" only after complete
+        if typ == "proposal":
+            return bool(statuses - {"draft"})
+        return "done" in statuses
     done_t = [t for t in dag if done(t)]
     ready, blocked = [], []
     for typ, (reqs, opt) in dag.items():

@@ -77,3 +77,37 @@ def test_no_section_and_no_quick_reference_appends_at_end(tmp_path):
 
     assert p.read_text().endswith("## Completed Features\n\n| Feature | Status | Beta Flag | Builds On |\n"
                                   "|---------|--------|-----------|-----------|\n| [foo](foo/) | complete |  | - |\n\n")
+
+
+def _next_output(tmp_path, capsys, monkeypatch, proposal_status, tasks_status="draft"):
+    import argparse
+    import json
+
+    monkeypatch.setattr(feature, "_load_dag", lambda: feature.DEFAULT_DAG)
+
+    fd = tmp_path / ".giantmem" / "features"
+    fd.mkdir(parents=True)
+    (fd / "features.json").write_text(json.dumps({"foo": {"status": "in_progress", "branch": "main"}}))
+    arts = [
+        {"type": "proposal", "status": proposal_status, "path": "features/foo/proposal.md"},
+        {"type": "tasks", "status": tasks_status, "path": "features/foo/tasks.md"},
+    ]
+    (tmp_path / ".giantmem" / "artifacts.json").write_text(json.dumps(arts))
+    feature.cmd_next(argparse.Namespace(feature="foo"), str(tmp_path))
+    return capsys.readouterr().out
+
+
+def test_next_counts_in_progress_proposal_as_written(tmp_path, capsys, monkeypatch):
+    out = _next_output(tmp_path, capsys, monkeypatch, "in_progress")
+
+    assert "start with proposal" not in out
+    assert "requires proposal done" not in out
+    assert "ready: tasks" in out
+    assert "done: proposal" in out
+
+
+def test_next_still_blocks_on_draft_proposal(tmp_path, capsys, monkeypatch):
+    out = _next_output(tmp_path, capsys, monkeypatch, "draft")
+
+    assert "next ready: proposal" in out
+    assert "tasks  (requires proposal done)" in out
