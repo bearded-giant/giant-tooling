@@ -40,6 +40,10 @@ func IndexToolCalls(db *sql.DB, d Doc, vaultRoot string) error {
 		return err
 	}
 	for _, l := range links {
+		cwd := l.Cwd
+		if cwd == "" && l.Kind == "mr" {
+			cwd = d.Cwd
+		}
 		// a session's main thread and subagents share its links, so merge instead of replace
 		if _, err := tx.Exec(
 			`INSERT INTO session_links (session_id, kind, target, label, ts, role, cwd) VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -47,7 +51,7 @@ func IndexToolCalls(db *sql.DB, d Doc, vaultRoot string) error {
                  label = excluded.label,
                  role = CASE WHEN excluded.role = 'opened' THEN 'opened' ELSE COALESCE(session_links.role, excluded.role) END,
                  cwd = COALESCE(session_links.cwd, excluded.cwd)`,
-			d.SessionID, l.Kind, l.Target, nilIfEmpty(l.Label), nilIfEmpty(l.TS), nilIfEmpty(l.Role), nilIfEmpty(l.Cwd),
+			d.SessionID, l.Kind, l.Target, nilIfEmpty(l.Label), nilIfEmpty(l.TS), nilIfEmpty(l.Role), nilIfEmpty(cwd),
 		); err != nil {
 			return err
 		}

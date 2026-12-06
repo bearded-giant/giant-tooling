@@ -286,6 +286,28 @@ var archiveMigrations = []Migration{
 			return err
 		},
 	},
+	{
+		Version: 11,
+		Name:    "documents: provider and model provenance",
+		Apply: func(tx *sql.Tx) error {
+			cols, err := txTableColumns(tx, "documents")
+			if err != nil {
+				return err
+			}
+			if _, has := cols["provider"]; !has {
+				if _, err := tx.Exec(`ALTER TABLE documents ADD COLUMN provider TEXT NOT NULL DEFAULT 'claude'`); err != nil {
+					return err
+				}
+			}
+			if _, has := cols["model"]; !has {
+				if _, err := tx.Exec(`ALTER TABLE documents ADD COLUMN model TEXT`); err != nil {
+					return err
+				}
+			}
+			_, err = tx.Exec(`CREATE INDEX IF NOT EXISTS idx_documents_provider ON documents(provider)`)
+			return err
+		},
+	},
 }
 
 // liveMigrations is the canonical list for live.db.

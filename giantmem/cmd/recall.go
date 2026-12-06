@@ -272,6 +272,11 @@ func sessionTranscript(archive *sql.DB, sid string) ([]transcriptLine, bool) {
 		matches, _ := filepath.Glob(filepath.Join(home, ".claude", "projects", "*", sid+".jsonl"))
 		if len(matches) > 0 {
 			p = matches[0]
+		} else {
+			agyPath := filepath.Join(home, ".gemini", "antigravity-cli", "brain", sid, ".system_generated", "logs", "transcript.jsonl")
+			if _, err := os.Stat(agyPath); err == nil {
+				p = agyPath
+			}
 		}
 	}
 	if p == "" {
@@ -288,9 +293,14 @@ func sessionTranscript(archive *sql.DB, sid string) ([]transcriptLine, bool) {
 		}
 		var meta struct {
 			Timestamp string `json:"timestamp"`
+			CreatedAt string `json:"created_at"`
 		}
 		_ = json.Unmarshal([]byte(line), &meta)
-		ts, _ := time.Parse(time.RFC3339Nano, meta.Timestamp)
+		rawTS := meta.Timestamp
+		if rawTS == "" {
+			rawTS = meta.CreatedAt
+		}
+		ts, _ := time.Parse(time.RFC3339Nano, rawTS)
 		out = append(out, transcriptLine{ts: ts, text: line})
 	}
 	return out, true

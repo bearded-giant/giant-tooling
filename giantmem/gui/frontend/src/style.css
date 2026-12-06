@@ -12,6 +12,8 @@
   --warn: #d29922;
   --danger: #f85149;
   --chip: #21262d;
+  --provider-claude: #e8833a;
+  --provider-agy: #5aa9ff;
 }
 
 * {

@@ -162,6 +162,7 @@ export namespace hub {
 	}
 	export class Bundle {
 	    session_id: string;
+	    provider?: string;
 	    cwd?: string;
 	    branch?: string;
 	    first_prompt?: string;
@@ -178,6 +179,7 @@ export namespace hub {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.session_id = source["session_id"];
+	        this.provider = source["provider"];
 	        this.cwd = source["cwd"];
 	        this.branch = source["branch"];
 	        this.first_prompt = source["first_prompt"];
@@ -210,6 +212,8 @@ export namespace hub {
 	export class DaySession {
 	    session_id: string;
 	    project: string;
+	    provider?: string;
+	    model?: string;
 	    topic?: string;
 	    transcript: string;
 	    first_ts: string;
@@ -229,6 +233,8 @@ export namespace hub {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.session_id = source["session_id"];
 	        this.project = source["project"];
+	        this.provider = source["provider"];
+	        this.model = source["model"];
 	        this.topic = source["topic"];
 	        this.transcript = source["transcript"];
 	        this.first_ts = source["first_ts"];
@@ -329,6 +335,7 @@ export namespace hub {
 	    session_id: string;
 	    agent_id?: string;
 	    project: string;
+	    provider?: string;
 	    seq: number;
 	    ts?: string;
 	    tool: string;
@@ -348,6 +355,7 @@ export namespace hub {
 	        this.session_id = source["session_id"];
 	        this.agent_id = source["agent_id"];
 	        this.project = source["project"];
+	        this.provider = source["provider"];
 	        this.seq = source["seq"];
 	        this.ts = source["ts"];
 	        this.tool = source["tool"];
@@ -749,6 +757,7 @@ export namespace main {
 	}
 	export class SessionFacetCounts {
 	    byProject: Record<string, number>;
+	    byProvider: Record<string, number>;
 	    byDirType: Record<string, number>;
 	    byTopic: Record<string, number>;
 	    projectLast: Record<string, string>;
@@ -760,6 +769,7 @@ export namespace main {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.byProject = source["byProject"];
+	        this.byProvider = source["byProvider"];
 	        this.byDirType = source["byDirType"];
 	        this.byTopic = source["byTopic"];
 	        this.projectLast = source["projectLast"];
@@ -767,6 +777,7 @@ export namespace main {
 	}
 	export class SessionFilter {
 	    project?: string;
+	    provider?: string;
 	    dirType?: string;
 	    topic?: string;
 	    since?: string;
@@ -779,6 +790,7 @@ export namespace main {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.project = source["project"];
+	        this.provider = source["provider"];
 	        this.dirType = source["dirType"];
 	        this.topic = source["topic"];
 	        this.since = source["since"];
@@ -787,6 +799,12 @@ export namespace main {
 	}
 	export class SessionHubData {
 	    sessionId: string;
+	    provider?: string;
+	    model?: string;
+	    topic?: string;
+	    project?: string;
+	    cwd?: string;
+	    resume?: string;
 	    link: string;
 	    bundle?: hub.Bundle;
 	    bundleError?: string;
@@ -802,6 +820,12 @@ export namespace main {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.sessionId = source["sessionId"];
+	        this.provider = source["provider"];
+	        this.model = source["model"];
+	        this.topic = source["topic"];
+	        this.project = source["project"];
+	        this.cwd = source["cwd"];
+	        this.resume = source["resume"];
 	        this.link = source["link"];
 	        this.bundle = this.convertValues(source["bundle"], hub.Bundle);
 	        this.bundleError = source["bundleError"];
@@ -879,6 +903,7 @@ export namespace main {
 	    query?: string;
 	    toolName?: string;
 	    project?: string;
+	    provider?: string;
 	    useFTSPre?: boolean;
 	    since?: string;
 	    until?: string;
@@ -895,6 +920,7 @@ export namespace main {
 	        this.query = source["query"];
 	        this.toolName = source["toolName"];
 	        this.project = source["project"];
+	        this.provider = source["provider"];
 	        this.useFTSPre = source["useFTSPre"];
 	        this.since = source["since"];
 	        this.until = source["until"];
@@ -907,6 +933,7 @@ export namespace main {
 	    sessionPath: string;
 	    sessionId: string;
 	    project?: string;
+	    provider?: string;
 	    timestamp?: string;
 	    turnIndex: number;
 	    toolName: string;
@@ -928,6 +955,7 @@ export namespace main {
 	        this.sessionPath = source["sessionPath"];
 	        this.sessionId = source["sessionId"];
 	        this.project = source["project"];
+	        this.provider = source["provider"];
 	        this.timestamp = source["timestamp"];
 	        this.turnIndex = source["turnIndex"];
 	        this.toolName = source["toolName"];
@@ -1168,6 +1196,8 @@ export namespace search {
 	    session_id?: string;
 	    cwd?: string;
 	    topic?: string;
+	    provider?: string;
+	    model?: string;
 	    snippet?: string;
 	
 	    static createFrom(source: any = {}) {
@@ -1189,6 +1219,8 @@ export namespace search {
 	        this.session_id = source["session_id"];
 	        this.cwd = source["cwd"];
 	        this.topic = source["topic"];
+	        this.provider = source["provider"];
+	        this.model = source["model"];
 	        this.snippet = source["snippet"];
 	    }
 	}
@@ -1241,6 +1273,7 @@ export namespace search {
 	    Project: string;
 	    DirType: string;
 	    SourceType: string;
+	    Provider: string;
 	    Feature: string;
 	    Latest: boolean;
 	    LiveOnly: boolean;
@@ -1260,6 +1293,7 @@ export namespace search {
 	        this.Project = source["Project"];
 	        this.DirType = source["DirType"];
 	        this.SourceType = source["SourceType"];
+	        this.Provider = source["Provider"];
 	        this.Feature = source["Feature"];
 	        this.Latest = source["Latest"];
 	        this.LiveOnly = source["LiveOnly"];

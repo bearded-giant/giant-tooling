@@ -204,11 +204,12 @@ func (a *App) FeaturesByRepo() ([]FeatureRow, error) {
 // is ANDed into the WHERE clause. Since/Until are date-range specs (duration
 // like "7d", a bare date "2006-01-02", or RFC3339) shared with the other views.
 type SessionFilter struct {
-	Project string `json:"project,omitempty"`
-	DirType string `json:"dirType,omitempty"`
-	Topic   string `json:"topic,omitempty"`
-	Since   string `json:"since,omitempty"`
-	Until   string `json:"until,omitempty"`
+	Project  string `json:"project,omitempty"`
+	Provider string `json:"provider,omitempty"`
+	DirType  string `json:"dirType,omitempty"`
+	Topic    string `json:"topic,omitempty"`
+	Since    string `json:"since,omitempty"`
+	Until    string `json:"until,omitempty"`
 }
 
 // docTimeBounds resolves since/until specs to the compact documents.timestamp
@@ -245,13 +246,18 @@ func (a *App) ListSessions(filter SessionFilter, limit int) ([]search.Hit, error
             COALESCE(project,''), COALESCE(timestamp,''), COALESCE(source_type,''),
             COALESCE(dir_type,''), filepath, filename,
             COALESCE(is_latest,0), COALESCE(session_id,''),
-            COALESCE(cwd,''), COALESCE(topic,'')
+            COALESCE(cwd,''), COALESCE(topic,''),
+            COALESCE(provider,'claude'), COALESCE(model,'')
           FROM documents
           WHERE source_type = 'session'`
 	args := []any{}
 	if filter.Project != "" {
 		q += ` AND (project = ? OR canonical_project = ?)`
 		args = append(args, filter.Project, filter.Project)
+	}
+	if filter.Provider != "" {
+		q += ` AND COALESCE(provider,'claude') = ?`
+		args = append(args, filter.Provider)
 	}
 	if filter.DirType != "" {
 		q += ` AND dir_type = ?`
@@ -288,7 +294,7 @@ func (a *App) ListSessions(filter SessionFilter, limit int) ([]search.Hit, error
 		if err := rows.Scan(
 			&h.Project, &h.Timestamp, &h.SourceType, &h.DirType,
 			&h.Filepath, &h.Filename, &isLatest, &h.SessionID,
-			&h.Cwd, &h.Topic,
+			&h.Cwd, &h.Topic, &h.Provider, &h.Model,
 		); err != nil {
 			return nil, err
 		}
@@ -306,6 +312,7 @@ type ToolUseHit struct {
 	SessionPath  string `json:"sessionPath"`
 	SessionID    string `json:"sessionId"`
 	Project      string `json:"project,omitempty"`
+	Provider     string `json:"provider,omitempty"`
 	Timestamp    string `json:"timestamp,omitempty"`
 	TurnIndex    int    `json:"turnIndex"`
 	ToolName     string `json:"toolName"`
@@ -326,6 +333,7 @@ type ToolUseFilter struct {
 	Query     string `json:"query,omitempty"`
 	ToolName  string `json:"toolName,omitempty"`
 	Project   string `json:"project,omitempty"`
+	Provider  string `json:"provider,omitempty"`
 	UseFTSPre bool   `json:"useFTSPre,omitempty"`
 	Since     string `json:"since,omitempty"`
 	Until     string `json:"until,omitempty"`
@@ -352,13 +360,13 @@ func (a *App) SearchToolUses(filter ToolUseFilter) ([]ToolUseHit, error) {
 		return hits, err
 	}
 	type row struct {
-		path, sessionID, project, timestamp string
+		path, sessionID, project, provider, timestamp string
 	}
 	var rows []row
 	q := filter.Query
 	if filter.UseFTSPre && strings.TrimSpace(q) != "" {
 		fts := search.SanitizeFTSQuery(q)
-		stmt := `SELECT d.filepath, COALESCE(d.session_id,''), COALESCE(d.project,''), COALESCE(d.timestamp,'')
+		stmt := `SELECT d.filepath, COALESCE(d.session_id,''), COALESCE(d.project,''), COALESCE(d.provider,'claude'), COALESCE(d.timestamp,'')
                    FROM documents d
                    JOIN documents_fts f ON f.rowid = d.id
                   WHERE d.source_type = 'session'
@@ -368,6 +376,10 @@ func (a *App) SearchToolUses(filter ToolUseFilter) ([]ToolUseHit, error) {
 			stmt += ` AND (d.project = ? OR d.canonical_project = ?)`
 			args = append(args, filter.Project, filter.Project)
 		}
+		if filter.Provider != "" {
+			stmt += ` AND COALESCE(d.provider,'claude') = ?`
+			args = append(args, filter.Provider)
+		}
 		stmt += ` ORDER BY d.timestamp DESC`
 		r, err := a.archive.Query(stmt, args...)
 		if err != nil {
@@ -376,18 +388,22 @@ func (a *App) SearchToolUses(filter ToolUseFilter) ([]ToolUseHit, error) {
 		defer r.Close()
 		for r.Next() {
 			var rr row
-			if err := r.Scan(&rr.path, &rr.sessionID, &rr.project, &rr.timestamp); err != nil {
+			if err := r.Scan(&rr.path, &rr.sessionID, &rr.project, &rr.provider, &rr.timestamp); err != nil {
 				return nil, err
 			}
 			rows = append(rows, rr)
 		}
 	} else {
-		stmt := `SELECT filepath, COALESCE(session_id,''), COALESCE(project,''), COALESCE(timestamp,'')
+		stmt := `SELECT filepath, COALESCE(session_id,''), COALESCE(project,''), COALESCE(provider,'claude'), COALESCE(timestamp,'')
                    FROM documents WHERE source_type = 'session'`
 		args := []any{}
 		if filter.Project != "" {
 			stmt += ` AND (project = ? OR canonical_project = ?)`
 			args = append(args, filter.Project, filter.Project)
+		}
+		if filter.Provider != "" {
+			stmt += ` AND COALESCE(provider,'claude') = ?`
+			args = append(args, filter.Provider)
 		}
 		stmt += ` ORDER BY timestamp DESC`
 		r, err := a.archive.Query(stmt, args...)
@@ -397,7 +413,7 @@ func (a *App) SearchToolUses(filter ToolUseFilter) ([]ToolUseHit, error) {
 		defer r.Close()
 		for r.Next() {
 			var rr row
-			if err := r.Scan(&rr.path, &rr.sessionID, &rr.project, &rr.timestamp); err != nil {
+			if err := r.Scan(&rr.path, &rr.sessionID, &rr.project, &rr.provider, &rr.timestamp); err != nil {
 				return nil, err
 			}
 			rows = append(rows, rr)
@@ -426,7 +442,7 @@ func (a *App) SearchToolUses(filter ToolUseFilter) ([]ToolUseHit, error) {
 	// ranges; add a documents.timestamp early-break if this gets slow.
 	var out []ToolUseHit
 	for _, rr := range rows {
-		hits, err := scanToolUses(rr.path, rr.sessionID, rr.project, rr.timestamp, wantTool, needle, sinceT, untilT, filter.Limit-len(out))
+		hits, err := scanToolUses(rr.path, rr.sessionID, rr.project, rr.provider, rr.timestamp, wantTool, needle, sinceT, untilT, filter.Limit-len(out))
 		if err != nil {
 			continue
 		}
@@ -444,7 +460,7 @@ func (a *App) SearchToolUses(filter ToolUseFilter) ([]ToolUseHit, error) {
 // tool_result by id, and emits ToolUseHit rows for blocks matching wantTool
 // (when non-empty) and needle (case-insensitive substring on input json +
 // result body). Stops once remaining hits are exhausted.
-func scanToolUses(path, sessionID, project, timestamp, wantTool, needle string, since, until time.Time, remaining int) ([]ToolUseHit, error) {
+func scanToolUses(path, sessionID, project, provider, timestamp, wantTool, needle string, since, until time.Time, remaining int) ([]ToolUseHit, error) {
 	if remaining <= 0 {
 		return nil, nil
 	}
@@ -524,6 +540,7 @@ func scanToolUses(path, sessionID, project, timestamp, wantTool, needle string, 
 						SessionPath:  path,
 						SessionID:    sessionID,
 						Project:      project,
+						Provider:     provider,
 						Timestamp:    firstNonEmpty(ts, timestamp),
 						TurnIndex:    turn,
 						ToolName:     name,
@@ -664,16 +681,18 @@ func firstNonEmpty(strs ...string) string {
 // timestamp; the sidebar sorts by it.
 type SessionFacetCounts struct {
 	ByProject   map[string]int    `json:"byProject"`
+	ByProvider  map[string]int    `json:"byProvider"`
 	ByDirType   map[string]int    `json:"byDirType"`
 	ByTopic     map[string]int    `json:"byTopic"`
 	ProjectLast map[string]string `json:"projectLast"`
 }
 
-// SessionFacets returns counts per project / dir_type / topic for
+// SessionFacets returns counts per project / provider / dir_type / topic for
 // source_type='session' rows inside the since/until range.
 func (a *App) SessionFacets(since, until string) (SessionFacetCounts, error) {
 	out := SessionFacetCounts{
 		ByProject:   map[string]int{},
+		ByProvider:  map[string]int{},
 		ByDirType:   map[string]int{},
 		ByTopic:     map[string]int{},
 		ProjectLast: map[string]string{},
@@ -701,6 +720,7 @@ func (a *App) SessionFacets(since, until string) (SessionFacetCounts, error) {
 		last map[string]string
 	}{
 		{"COALESCE(canonical_project, project, '')", out.ByProject, out.ProjectLast},
+		{"COALESCE(provider,'claude')", out.ByProvider, nil},
 		{"COALESCE(dir_type,'')", out.ByDirType, nil},
 		{"COALESCE(topic,'')", out.ByTopic, nil},
 	}

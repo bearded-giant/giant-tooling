@@ -19,6 +19,7 @@ import (
 	"github.com/bearded-giant/giant-tooling/giantmem/internal/db"
 	"github.com/bearded-giant/giant-tooling/giantmem/internal/output"
 	"github.com/bearded-giant/giant-tooling/giantmem/internal/search"
+	"github.com/bearded-giant/giant-tooling/giantmem/internal/sessions"
 	"github.com/spf13/cobra"
 )
 
@@ -26,6 +27,7 @@ var (
 	findProject       string
 	findDirType       string
 	findSourceType    string
+	findProvider      string
 	findFeature       string
 	findLatest        bool
 	findLimit         int
@@ -61,6 +63,7 @@ func init() {
 	findCmd.Flags().StringVarP(&findProject, "project", "p", "", "filter by project (LIKE)")
 	findCmd.Flags().StringVarP(&findDirType, "type", "t", "", "filter by dir_type")
 	findCmd.Flags().StringVarP(&findSourceType, "source", "s", "", "archives.db source_type filter: workspace | session | domain (use --live to scope to live workspaces)")
+	findCmd.Flags().StringVar(&findProvider, "provider", "", "archives.db session provider filter: claude | agy")
 	findCmd.Flags().StringVarP(&findFeature, "feature", "f", "", "filter by feature name (live.db)")
 	findCmd.Flags().BoolVarP(&findLatest, "latest", "l", false, "archive: only latest per project")
 	findCmd.Flags().IntVarP(&findLimit, "limit", "n", 20, "max results")
@@ -87,6 +90,7 @@ func runFind(cmd *cobra.Command, args []string) error {
 		Project:     findProject,
 		DirType:     findDirType,
 		SourceType:  findSourceType,
+		Provider:    findProvider,
 		Feature:     findFeature,
 		Latest:      findLatest,
 		LiveOnly:    findLiveOnly,
@@ -200,6 +204,7 @@ func dispatchFind(p search.Params) ([]search.Hit, error) {
 				Project:     p.Project,
 				DirType:     p.DirType,
 				SourceType:  p.SourceType,
+				Provider:    p.Provider,
 				Feature:     p.Feature,
 				Latest:      p.Latest,
 				LiveOnly:    p.LiveOnly,
@@ -514,7 +519,9 @@ func fzfPickMatches(rows []matchRow, query string, openEditor bool) error {
 	var input strings.Builder
 	for _, r := range rows {
 		marker := r.Hit.SourceType
-		if r.Hit.DirType != "" && r.Hit.DirType != "root" {
+		if r.Hit.SourceType == "session" {
+			marker = "session/" + providerBadge(r.Hit.Provider, true)
+		} else if r.Hit.DirType != "" && r.Hit.DirType != "root" {
 			marker = r.Hit.SourceType + "/" + r.Hit.DirType
 		}
 		ts := r.Hit.Timestamp
@@ -578,7 +585,9 @@ func fzfPickFiles(hits []search.Hit, query string, openEditor bool) error {
 	var input strings.Builder
 	for _, h := range hits {
 		marker := h.SourceType
-		if h.DirType != "" && h.DirType != "root" {
+		if h.SourceType == "session" {
+			marker = "session/" + providerBadge(h.Provider, true)
+		} else if h.DirType != "" && h.DirType != "root" {
 			marker = h.SourceType + "/" + h.DirType
 		}
 		ts := h.Timestamp
@@ -821,11 +830,11 @@ func (s sessionLineSummary) IsEmpty() bool {
 func (s sessionLineSummary) WithoutReads() sessionLineSummary {
 	out := s
 	out.Tools = filterStrings(s.Tools, func(t string) bool {
-		return !strings.EqualFold(t, "Read")
+		return !strings.EqualFold(t, "Read") && !strings.EqualFold(t, "read_file")
 	})
 	out.Calls = make([]toolCallSummary, 0, len(s.Calls))
 	for _, c := range s.Calls {
-		if strings.EqualFold(c.Name, "Read") {
+		if strings.EqualFold(c.Name, "Read") || strings.EqualFold(c.Name, "read_file") {
 			continue
 		}
 		out.Calls = append(out.Calls, c)
@@ -833,6 +842,8 @@ func (s sessionLineSummary) WithoutReads() sessionLineSummary {
 	out.Files = nil
 	for _, c := range out.Calls {
 		if fp, _ := c.Input["file_path"].(string); fp != "" {
+			out.Files = append(out.Files, fp)
+		} else if fp, _ := c.Input["Path"].(string); fp != "" {
 			out.Files = append(out.Files, fp)
 		}
 	}
@@ -866,12 +877,20 @@ func (s sessionLineSummary) OneLine() string {
 	for _, c := range s.Calls {
 		fmt.Fprintf(&b, " ⟨%s", c.Name)
 		switch strings.ToLower(c.Name) {
-		case "write", "edit", "read", "multiedit":
-			if fp, _ := c.Input["file_path"].(string); fp != "" {
+		case "write", "edit", "read", "multiedit", "write_file", "edit_file", "read_file":
+			fp, _ := c.Input["file_path"].(string)
+			if fp == "" {
+				fp, _ = c.Input["Path"].(string)
+			}
+			if fp != "" {
 				fmt.Fprintf(&b, " %s", fp)
 			}
-		case "bash":
-			if cmd, _ := c.Input["command"].(string); cmd != "" {
+		case "bash", "run_command":
+			cmd, _ := c.Input["command"].(string)
+			if cmd == "" {
+				cmd, _ = c.Input["CommandLine"].(string)
+			}
+			if cmd != "" {
 				fmt.Fprintf(&b, " $ %s", cmd)
 			}
 		case "grep":
@@ -905,11 +924,18 @@ func (s sessionLineSummary) WriteMultiline(w io.Writer, indent string, maxText i
 	for _, c := range s.Calls {
 		fmt.Fprintf(w, "%s⟨%s⟩\n", indent, c.Name)
 		switch strings.ToLower(c.Name) {
-		case "write", "edit", "multiedit":
-			if fp, _ := c.Input["file_path"].(string); fp != "" {
+		case "write", "edit", "multiedit", "write_file", "edit_file":
+			fp, _ := c.Input["file_path"].(string)
+			if fp == "" {
+				fp, _ = c.Input["Path"].(string)
+			}
+			if fp != "" {
 				fmt.Fprintf(w, "%s  file: %s\n", indent, fp)
 			}
 			if content, _ := c.Input["content"].(string); content != "" {
+				fmt.Fprintf(w, "%s  content:\n", indent)
+				writeIndented(w, indent+"    ", truncate(content, maxText))
+			} else if content, _ := c.Input["Content"].(string); content != "" {
 				fmt.Fprintf(w, "%s  content:\n", indent)
 				writeIndented(w, indent+"    ", truncate(content, maxText))
 			}
@@ -921,12 +947,20 @@ func (s sessionLineSummary) WriteMultiline(w io.Writer, indent string, maxText i
 				fmt.Fprintf(w, "%s  old_string:\n", indent)
 				writeIndented(w, indent+"    ", truncate(os_, maxText/2))
 			}
-		case "read":
-			if fp, _ := c.Input["file_path"].(string); fp != "" {
+		case "read", "read_file":
+			fp, _ := c.Input["file_path"].(string)
+			if fp == "" {
+				fp, _ = c.Input["Path"].(string)
+			}
+			if fp != "" {
 				fmt.Fprintf(w, "%s  file: %s\n", indent, fp)
 			}
-		case "bash":
-			if cmd, _ := c.Input["command"].(string); cmd != "" {
+		case "bash", "run_command":
+			cmd, _ := c.Input["command"].(string)
+			if cmd == "" {
+				cmd, _ = c.Input["CommandLine"].(string)
+			}
+			if cmd != "" {
 				fmt.Fprintf(w, "%s  $ %s\n", indent, truncate(cmd, maxText))
 			}
 		case "grep", "glob":
@@ -953,9 +987,14 @@ func writeIndented(w io.Writer, indent, s string) {
 // versions and we'd rather render partial than fail.
 func decodeSessionLine(line []byte) (sessionLineSummary, bool) {
 	var raw struct {
-		Type    string          `json:"type"`
-		Summary string          `json:"summary"`
-		Content json.RawMessage `json:"content"`
+		Type      string          `json:"type"`
+		Summary   string          `json:"summary"`
+		Content   json.RawMessage `json:"content"`
+		Thinking  string          `json:"thinking"`
+		ToolCalls []struct {
+			Name string         `json:"name"`
+			Args map[string]any `json:"args"`
+		} `json:"tool_calls"`
 		Message struct {
 			Role    string          `json:"role"`
 			Content json.RawMessage `json:"content"`
@@ -968,6 +1007,41 @@ func decodeSessionLine(line []byte) (sessionLineSummary, bool) {
 	}
 	if err := json.Unmarshal(line, &raw); err != nil {
 		return sessionLineSummary{}, false
+	}
+	switch raw.Type {
+	case "USER_INPUT":
+		var txt string
+		_ = json.Unmarshal(raw.Content, &txt)
+		return sessionLineSummary{Role: "user", Type: raw.Type, Text: sessions.UnwrapUserRequest(txt)}, true
+	case "SYSTEM_MESSAGE":
+		var txt string
+		_ = json.Unmarshal(raw.Content, &txt)
+		return sessionLineSummary{Role: "system", Type: raw.Type, Text: txt}, true
+	case "GENERIC":
+		var txt string
+		_ = json.Unmarshal(raw.Content, &txt)
+		return sessionLineSummary{Role: "tool_result", Type: raw.Type, Text: "(result) " + sessions.StripAgyResultHeader(txt)}, true
+	case "PLANNER_RESPONSE":
+		s := sessionLineSummary{Role: "assistant", Type: raw.Type}
+		var parts []string
+		if raw.Thinking != "" {
+			parts = append(parts, "(thinking) "+raw.Thinking)
+		}
+		var txt string
+		if json.Unmarshal(raw.Content, &txt) == nil && txt != "" {
+			parts = append(parts, txt)
+		}
+		s.Text = strings.Join(parts, " ")
+		for _, tc := range raw.ToolCalls {
+			args := sessions.DecodeAgyArgs(tc.Args)
+			name, args := sessions.NormalizeAgyTool(tc.Name, args)
+			s.Tools = append(s.Tools, name)
+			s.Calls = append(s.Calls, toolCallSummary{Name: name, Input: args})
+			if fp := sessions.AgyToolFilePath(name, args); fp != "" {
+				s.Files = append(s.Files, fp)
+			}
+		}
+		return s, true
 	}
 	s := sessionLineSummary{Role: raw.Message.Role, Type: raw.Type}
 
@@ -1057,6 +1131,7 @@ func openInEditor(path, line string) error {
 }
 
 func printHits(hits []search.Hit, full bool) {
+	color := colorEnabled(os.Stdout)
 	for _, h := range hits {
 		var marker string
 		switch h.Source {
@@ -1069,7 +1144,9 @@ func printHits(hits []search.Hit, full bool) {
 			}
 		default:
 			marker = h.SourceType
-			if h.DirType != "" && h.DirType != "root" {
+			if h.SourceType == "session" {
+				marker = "session " + providerTag(h.Provider, color)
+			} else if h.DirType != "" && h.DirType != "root" {
 				marker = h.SourceType + "/" + h.DirType
 			}
 			if h.IsLatest {

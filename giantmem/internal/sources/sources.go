@@ -23,6 +23,8 @@ type Doc struct {
 	Topic      string            `json:"topic,omitempty"`
 	IsLatest   bool              `json:"is_latest,omitempty"`
 	Cwd        string            `json:"cwd,omitempty"`
+	Provider   string            `json:"provider,omitempty"`
+	Model      string            `json:"model,omitempty"`
 	Content    string            `json:"content"`
 	Metadata   map[string]string `json:"metadata,omitempty"`
 }
@@ -46,6 +48,7 @@ type Source interface {
 type EmitOptions struct {
 	ArchiveBase    string
 	ClaudeProjects string
+	AgyDir         string
 	Project        string // optional filter
 	Force          bool
 	DB             *sql.DB // some builtins need to query existing rows for incremental
@@ -85,6 +88,7 @@ func DefaultConfig() *Config {
 		Source: []SourceConfig{
 			{Name: "workspace-md", Kind: "builtin", Enabled: true},
 			{Name: "claude-jsonl", Kind: "builtin", Enabled: true},
+			{Name: "agy-jsonl", Kind: "builtin", Enabled: true},
 			{Name: "domain-json", Kind: "builtin", Enabled: true},
 			{Name: "memory-md", Kind: "builtin", Enabled: true},
 			{Name: "session-bundle", Kind: "builtin", Enabled: true},

@@ -83,6 +83,7 @@ func ExtractToolCalls(jsonlPath, vaultRoot string) ([]ToolCall, []Link, error) {
 	}
 	var calls []ToolCall
 	pending := map[string]pendingCall{}
+	var agyPending []pendingCall
 
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 1024*1024), 16*1024*1024)
@@ -90,9 +91,17 @@ func ExtractToolCalls(jsonlPath, vaultRoot string) ([]ToolCall, []Link, error) {
 		var rec struct {
 			Type      string `json:"type"`
 			Timestamp string `json:"timestamp"`
+			CreatedAt string `json:"created_at"`
+			Status    string `json:"status"`
+			StepIndex int    `json:"step_index"`
 			Cwd       string `json:"cwd"`
 			PrURL     string `json:"prUrl"`
-			Message   struct {
+			Content   string `json:"content"`
+			ToolCalls []struct {
+				Name string         `json:"name"`
+				Args map[string]any `json:"args"`
+			} `json:"tool_calls"`
+			Message struct {
 				Content json.RawMessage `json:"content"`
 			} `json:"message"`
 		}
@@ -105,6 +114,46 @@ func ExtractToolCalls(jsonlPath, vaultRoot string) ([]ToolCall, []Link, error) {
 		// the harness writes pr-link when a session creates, updates, or pushes to an MR/PR
 		if rec.Type == "pr-link" {
 			ls.addMR(rec.PrURL, rec.Timestamp)
+			continue
+		}
+		switch rec.Type {
+		case "USER_INPUT":
+			agyPending = agyPending[:0]
+			continue
+		case "PLANNER_RESPONSE":
+			agyPending = agyPending[:0]
+			ts := rec.CreatedAt
+			for i, tc := range rec.ToolCalls {
+				args := DecodeAgyArgs(tc.Args)
+				name, args := NormalizeAgyTool(tc.Name, args)
+				rawIn, _ := json.Marshal(args)
+				c := ToolCall{
+					Seq:   len(calls),
+					ID:    "agy-" + itoa(rec.StepIndex) + "-" + itoa(i),
+					Tool:  name,
+					TS:    ts,
+					Input: compactJSON(rawIn),
+				}
+				c.Summary = summarize(name, args, c.Input)
+				agyPending = append(agyPending, pendingCall{idx: len(calls), input: args})
+				calls = append(calls, c)
+				ls.fromInput(name, args, ts)
+			}
+			continue
+		case "GENERIC":
+			ts := rec.CreatedAt
+			text := StripAgyResultHeader(rec.Content)
+			isErr := rec.Status == "ERROR"
+			if len(agyPending) > 0 {
+				p := agyPending[0]
+				agyPending = agyPending[1:]
+				calls[p.idx].IsError = isErr
+				calls[p.idx].ResultHead = clip(text, 500)
+				ls.fromResult(calls[p.idx].Tool, p.input, text, ts, isErr)
+			}
+			for _, u := range mrURLRe.FindAllString(text, -1) {
+				ls.add("mr_ref", u, mrLabel(u), ts)
+			}
 			continue
 		}
 		var blocks []json.RawMessage
@@ -182,8 +231,8 @@ func (s *linkSet) finish() []Link {
 }
 
 func (s *linkSet) fromInput(tool string, in map[string]any, ts string) {
-	fp := str(in, "file_path")
-	if tool == "Write" || tool == "Edit" || tool == "MultiEdit" {
+	fp := cmp.Or(str(in, "file_path"), str(in, "Path"))
+	if tool == "Write" || tool == "Edit" || tool == "MultiEdit" || tool == "write_file" || tool == "edit_file" {
 		if p, ok := s.vaultNote(fp); ok {
 			if slices.Contains(strings.Split(filepath.Dir(p), string(filepath.Separator)), "handoffs") {
 				s.add("handoff", p, "handoff", ts)
@@ -193,7 +242,7 @@ func (s *linkSet) fromInput(tool string, in map[string]any, ts string) {
 		}
 	}
 	// sessions before handoffs moved to the vault wrote them into the workspace
-	if (tool == "Write" || tool == "Edit") && strings.Contains(fp, "/.giantmem/") && strings.HasSuffix(fp, "handoff.md") {
+	if (tool == "Write" || tool == "Edit" || tool == "write_file" || tool == "edit_file") && strings.Contains(fp, "/.giantmem/") && strings.HasSuffix(fp, "handoff.md") {
 		s.add("handoff", filepath.Clean(fp), "handoff", ts)
 	}
 }
@@ -212,8 +261,8 @@ func (s *linkSet) fromResult(tool string, in map[string]any, text, ts string, is
 			}
 			s.add("artifact", u, label, ts)
 		}
-	case "Bash":
-		cmd := str(in, "command")
+	case "Bash", "run_command":
+		cmd := cmp.Or(str(in, "command"), str(in, "CommandLine"))
 		if !isErr && strings.Contains(cmd, "publish.sh") {
 			if m := hubURLRe.FindStringSubmatch(text); m != nil {
 				s.add("artifact", m[0], m[1], ts)
@@ -223,6 +272,11 @@ func (s *linkSet) fromResult(tool string, in map[string]any, text, ts string, is
 			// create prints the new URL first; later URLs in a chained command are other MRs
 			if u := mrURLRe.FindString(text); u != "" {
 				s.opened[u] = true
+				s.addMR(u, ts)
+			}
+		}
+		if tool == "run_command" && !isErr && strings.Contains(cmd, "git push") {
+			if u := mrURLRe.FindString(text); u != "" {
 				s.addMR(u, ts)
 			}
 		}
@@ -261,8 +315,12 @@ func summarize(tool string, in map[string]any, inputJSON string) string {
 	switch tool {
 	case "Bash":
 		s = str(in, "command")
+	case "run_command":
+		s = cmp.Or(str(in, "CommandLine"), str(in, "toolSummary"))
 	case "Read", "Write", "Edit", "MultiEdit", "NotebookEdit":
 		s = cmp.Or(str(in, "file_path"), str(in, "notebook_path"))
+	case "read_file", "write_file", "edit_file":
+		s = str(in, "Path")
 	case "Grep":
 		s = str(in, "pattern")
 		if p := str(in, "path"); p != "" {
@@ -270,12 +328,14 @@ func summarize(tool string, in map[string]any, inputJSON string) string {
 		}
 	case "Glob":
 		s = str(in, "pattern")
-	case "WebFetch":
-		s = str(in, "url")
-	case "WebSearch":
-		s = str(in, "query")
+	case "WebFetch", "WebSearch", "search_web":
+		s = cmp.Or(str(in, "url"), str(in, "query"))
 	case "Agent", "Task":
 		s = str(in, "description")
+	case "invoke_subagent":
+		s = cmp.Or(str(in, "Role"), str(in, "TypeName"), str(in, "Prompt"))
+	case "manage_task":
+		s = strings.TrimSpace(str(in, "Action") + " " + str(in, "TaskId"))
 	case "Skill":
 		s = str(in, "skill")
 		if a := str(in, "args"); a != "" {
@@ -318,6 +378,28 @@ func noteStem(p string) string {
 func str(m map[string]any, k string) string {
 	s, _ := m[k].(string)
 	return s
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		buf[i] = '-'
+	}
+	return string(buf[i:])
 }
 
 // clip walks runes instead of converting to []rune because tool results can run to megabytes.

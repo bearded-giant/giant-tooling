@@ -172,6 +172,12 @@ const TOOL_NAMES = [
   "Skill",
   "Agent",
   "TodoWrite",
+  "run_command",
+  "read_file",
+  "write_file",
+  "edit_file",
+  "search_web",
+  "invoke_subagent",
 ];
 
 type DateRange = { preset: string; from: string; to: string };
@@ -401,6 +407,7 @@ function App() {
     savePref("toolNameFilter", toolNameFilter);
   }, [toolNameFilter]);
   const [selSessionProject, setSelSessionProject] = useState("");
+  const [selSessionProvider, setSelSessionProvider] = useState("");
   const [selSessionDirType, setSelSessionDirType] = useState("");
   const [selSessionTopic, setSelSessionTopic] = useState("");
   const [dateRange, setDateRange] = useState<DateRange>(() => {
@@ -584,11 +591,21 @@ function App() {
   }, [dayRows]);
   const dayView = useMemo(
     () =>
-      selSessionProject
-        ? dayRows.filter((r) => r.project === selSessionProject)
-        : dayRows,
-    [dayRows, selSessionProject],
+      dayRows.filter(
+        (r) =>
+          (!selSessionProject || r.project === selSessionProject) &&
+          (!selSessionProvider || (r.provider || "claude") === selSessionProvider),
+      ),
+    [dayRows, selSessionProject, selSessionProvider],
   );
+  const dayProviders = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const r of dayRows) {
+      const p = r.provider || "claude";
+      counts[p] = (counts[p] || 0) + 1;
+    }
+    return counts;
+  }, [dayRows]);
   // one header per project, sidebar order; rows stay chronological inside
   const dayGroups = useMemo(() => {
     const by = new Map<string, hub.DaySession[]>();
@@ -885,6 +902,7 @@ function App() {
             query: debouncedQuery,
             toolName: toolNameFilter === "any" ? "" : toolNameFilter,
             project: "",
+            provider: selSessionProvider,
             useFTSPre: true,
             errorsOnly: toolErrorsOnly,
             starredOnly: toolStarredOnly,
@@ -900,6 +918,7 @@ function App() {
           let hits: search.Hit[];
           const sessionFilter: main.SessionFilter = {
             project: selSessionProject,
+            provider: selSessionProvider,
             dirType: selSessionDirType,
             topic: selSessionTopic,
             since,
@@ -911,6 +930,7 @@ function App() {
               Project: selSessionProject,
               DirType: selSessionDirType,
               SourceType: "session",
+              Provider: selSessionProvider,
               Feature: "",
               Latest: false,
               LiveOnly: false,
@@ -946,6 +966,7 @@ function App() {
     debouncedQuery,
     filter,
     selSessionProject,
+    selSessionProvider,
     selSessionDirType,
     selSessionTopic,
     since,
@@ -1069,6 +1090,7 @@ function App() {
   const queryActive = trimmedQuery.length > 0;
   const sessionFilterCount =
     (selSessionProject ? 1 : 0) +
+    (selSessionProvider ? 1 : 0) +
     (selSessionDirType ? 1 : 0) +
     (selSessionTopic ? 1 : 0) +
     (tab === "sessions" && queryActive ? 1 : 0);
@@ -1079,7 +1101,8 @@ function App() {
     (tab === "artifacts" && queryActive ? 1 : 0);
   const toolFilterCount =
     (tab === "tools" && queryActive ? 1 : 0) +
-    (tab === "tools" && toolNameFilter !== "any" ? 1 : 0);
+    (tab === "tools" && toolNameFilter !== "any" ? 1 : 0) +
+    (tab === "tools" && selSessionProvider ? 1 : 0);
   const activeFilterCount =
     tab === "sessions"
       ? sessionFilterCount
@@ -1088,9 +1111,7 @@ function App() {
         : tab === "tools"
           ? toolFilterCount
           : tab === "day"
-            ? selSessionProject
-              ? 1
-              : 0
+            ? (selSessionProject ? 1 : 0) + (selSessionProvider ? 1 : 0)
             : tab === "doit" && queryActive
             ? 1
             : 0;
@@ -1193,6 +1214,15 @@ function App() {
         {tab === "tools" && (
           <>
             <select
+              value={selSessionProvider}
+              onChange={(e) => setSelSessionProvider(e.target.value)}
+              title="provider"
+            >
+              <option value="">all providers</option>
+              <option value="claude">claude</option>
+              <option value="agy">agy</option>
+            </select>
+            <select
               value={toolNameFilter}
               onChange={(e) => setToolNameFilter(e.target.value)}
               title="tool name"
@@ -1257,9 +1287,18 @@ function App() {
         )}
         {tab === "sessions" &&
           (!!selSessionProject ||
+            !!selSessionProvider ||
             !!selSessionDirType ||
             !!selSessionTopic) && (
             <>
+              {selSessionProvider && (
+                <span
+                  className="filter-chip"
+                  onClick={() => setSelSessionProvider("")}
+                >
+                  provider: {selSessionProvider} <span className="x">×</span>
+                </span>
+              )}
               {selSessionProject && (
                 <span
                   className="filter-chip"
@@ -1286,13 +1325,25 @@ function App() {
               )}
             </>
           )}
-        {tab === "day" && selSessionProject && (
-          <span
-            className="filter-chip"
-            onClick={() => setSelSessionProject("")}
-          >
-            project: {selSessionProject} <span className="x">×</span>
-          </span>
+        {tab === "day" && (selSessionProject || selSessionProvider) && (
+          <>
+            {selSessionProvider && (
+              <span
+                className="filter-chip"
+                onClick={() => setSelSessionProvider("")}
+              >
+                provider: {selSessionProvider} <span className="x">×</span>
+              </span>
+            )}
+            {selSessionProject && (
+              <span
+                className="filter-chip"
+                onClick={() => setSelSessionProject("")}
+              >
+                project: {selSessionProject} <span className="x">×</span>
+              </span>
+            )}
+          </>
         )}
         {tab === "artifacts" &&
           (selFeature ? 1 : 0) + (selRepo ? 1 : 0) + (selType ? 1 : 0) > 0 && (
@@ -1330,6 +1381,14 @@ function App() {
             tool: {toolNameFilter} <span className="x">×</span>
           </span>
         )}
+        {tab === "tools" && selSessionProvider && (
+          <span
+            className="filter-chip"
+            onClick={() => setSelSessionProvider("")}
+          >
+            provider: {selSessionProvider} <span className="x">×</span>
+          </span>
+        )}
         {hasActiveFilters && (
           <span
             className="filter-chip"
@@ -1337,14 +1396,17 @@ function App() {
               setQuery("");
               if (tab === "sessions") {
                 setSelSessionProject("");
+                setSelSessionProvider("");
                 setSelSessionDirType("");
                 setSelSessionTopic("");
               } else if (tab === "artifacts") {
                 clearFacets();
               } else if (tab === "tools") {
                 setToolNameFilter("any");
+                setSelSessionProvider("");
               } else if (tab === "day") {
                 setSelSessionProject("");
+                setSelSessionProvider("");
               }
             }}
             style={{ color: "var(--fg-muted)" }}
@@ -1480,6 +1542,14 @@ function App() {
               />
             </div>
             <SingleFacetGroup
+              title="provider"
+              counts={dayProviders}
+              selected={selSessionProvider}
+              onPick={setSelSessionProvider}
+              isCollapsed={collapsed.has("provider")}
+              onToggleCollapse={() => toggleCollapsed("provider")}
+            />
+            <SingleFacetGroup
               title="project"
               counts={dayProjects.counts}
               recent={dayProjects.last}
@@ -1501,6 +1571,14 @@ function App() {
                 onChange={(e) => setSidebarFilter(e.target.value)}
               />
             </div>
+            <SingleFacetGroup
+              title="provider"
+              counts={sessionFacets.byProvider || {}}
+              selected={selSessionProvider}
+              onPick={setSelSessionProvider}
+              isCollapsed={collapsed.has("provider")}
+              onToggleCollapse={() => toggleCollapsed("provider")}
+            />
             <SingleFacetGroup
               title="project"
               counts={sessionFacets.byProject || {}}
@@ -1534,12 +1612,14 @@ function App() {
               onToggleCollapse={() => toggleCollapsed("topic")}
             />
             {(selSessionProject ||
+              selSessionProvider ||
               selSessionDirType ||
               selSessionTopic) && (
               <button
                 className="facet-clear"
                 onClick={() => {
                   setSelSessionProject("");
+                  setSelSessionProvider("");
                   setSelSessionDirType("");
                   setSelSessionTopic("");
                 }}
@@ -1626,7 +1706,7 @@ function App() {
             />
           ))}
         {tab === "day" && dayView.length === 0 && !loading && (
-          <div className="detail-empty">no Claude sessions with tool activity on {day}</div>
+          <div className="detail-empty">no sessions with tool activity on {day}</div>
         )}
         {tab === "day" &&
           dayGroups.map(([project, rows]) => (
@@ -2180,11 +2260,38 @@ type BrowseBucket = {
 function sessionIDFromPath(p: string): string {
   const parts = p.split("/");
   const stem = (parts.pop() || "").replace(/\.jsonl$/, "");
-  // bundle snapshot of a pruned transcript: bundles/<slug>/<sid>/claude/transcript.jsonl
-  if (stem === "transcript" && parts[parts.length - 1] === "claude") {
-    return parts[parts.length - 2] || stem;
+  if (stem === "transcript" || stem === "transcript_full") {
+    // ~/.gemini/antigravity-cli/brain/<cid>/.system_generated/logs/transcript.jsonl
+    if (
+      parts.length >= 3 &&
+      parts[parts.length - 1] === "logs" &&
+      parts[parts.length - 2] === ".system_generated"
+    ) {
+      return parts[parts.length - 3] || stem;
+    }
+    // bundle snapshot of a pruned transcript: bundles/<slug>/<sid>/(claude|agy)/transcript.jsonl
+    if (parts[parts.length - 1] === "claude" || parts[parts.length - 1] === "agy") {
+      return parts[parts.length - 2] || stem;
+    }
   }
   return stem;
+}
+
+function providerFromPath(p?: string): "claude" | "agy" {
+  if (!p) return "claude";
+  if (p.includes("/antigravity-cli/brain/") || p.endsWith("/agy/transcript.jsonl")) {
+    return "agy";
+  }
+  return "claude";
+}
+
+function ProviderChip({ provider }: { provider?: string }) {
+  const p = provider === "agy" ? "agy" : "claude";
+  return (
+    <span className={`chip provider-${p}`} title={p === "agy" ? "Antigravity" : "Claude Code"}>
+      {p}
+    </span>
+  );
 }
 
 function BucketSidebar({
@@ -2829,6 +2936,7 @@ function ToolUseRow({
       onClick={onClick}
     >
       <div className="row-head">
+        <ProviderChip provider={hit.provider || providerFromPath(hit.sessionPath)} />
         <span className={`chip tool ${hit.isError ? "err" : ""}`}>
           {hit.toolName}
         </span>
@@ -2896,6 +3004,7 @@ function ToolUseDetail({
           {hit.toolName} <span style={{ color: "var(--fg-muted)" }}>· {hit.inputSummary}</span>
         </h2>
         <div className="meta">
+          <ProviderChip provider={hit.provider || providerFromPath(hit.sessionPath)} />
           {hit.project && <span>project: {hit.project}</span>}
           {hit.sessionId && (
             <span title={hit.sessionId}>
@@ -3427,10 +3536,11 @@ function SessionRow({
       onClick={onClick}
     >
       <div className="row-head">
-        <span className="chip">{hit.source_type || "session"}</span>
+        <ProviderChip provider={hit.provider || providerFromPath(hit.filepath)} />
         <span className="row-title">
           {hit.topic || hit.filename || "(session)"}
         </span>
+        {hit.model && <span className="chip model-chip">{hit.model}</span>}
         {hit.timestamp && (
           <span className="row-meta">{formatTime(hit.timestamp)}</span>
         )}
@@ -3478,12 +3588,117 @@ type SessionTurn = {
   raw: any;
 };
 
+function decodeAgyArgs(raw: any): any {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw || {};
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === "string") {
+      try {
+        out[k] = JSON.parse(v);
+      } catch {
+        out[k] = v;
+      }
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+function normalizeAgyTool(name: string, args: any): { name: string; input: any } {
+  if (name === "call_mcp_tool" && args?.ServerName && args?.ToolName) {
+    return {
+      name: `mcp__${args.ServerName}__${args.ToolName}`,
+      input: args.Arguments && typeof args.Arguments === "object" ? args.Arguments : {},
+    };
+  }
+  return { name, input: args };
+}
+
+function unwrapUserRequest(s: string): string {
+  const m = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/.exec(s);
+  return m ? m[1].trim() : s.trim();
+}
+
 function parseJSONL(raw: string): SessionTurn[] {
   const turns: SessionTurn[] = [];
+  const agyPending: Extract<ContentBlock, { type: "tool_call" }>[] = [];
   for (const line of raw.split("\n")) {
     if (!line.trim()) continue;
     try {
       const obj = JSON.parse(line);
+      if (obj.type === "USER_INPUT") {
+        agyPending.length = 0;
+        const text = unwrapUserRequest(String(obj.content ?? ""));
+        if (!text) continue;
+        turns.push({
+          role: "user",
+          timestamp: obj.created_at || undefined,
+          toolCount: 0,
+          textCount: 0,
+          thinkingCount: 0,
+          blocks: [{ type: "text", text }],
+          raw: obj,
+        });
+        continue;
+      }
+      if (obj.type === "SYSTEM_MESSAGE") {
+        continue;
+      }
+      if (obj.type === "PLANNER_RESPONSE") {
+        agyPending.length = 0;
+        const blocks: ContentBlock[] = [];
+        if (typeof obj.thinking === "string" && obj.thinking.trim()) {
+          blocks.push({ type: "thinking", thinking: obj.thinking });
+        }
+        if (typeof obj.content === "string" && obj.content.trim()) {
+          blocks.push({ type: "text", text: obj.content });
+        }
+        if (Array.isArray(obj.tool_calls)) {
+          obj.tool_calls.forEach((tc: any, idx: number) => {
+            const decoded = decodeAgyArgs(tc?.args);
+            const norm = normalizeAgyTool(String(tc?.name ?? "tool"), decoded);
+            const block: Extract<ContentBlock, { type: "tool_call" }> = {
+              type: "tool_call",
+              name: norm.name,
+              input: norm.input,
+              id: `agy-${obj.step_index ?? 0}-${idx}`,
+            };
+            blocks.push(block);
+            agyPending.push(block);
+          });
+        }
+        turns.push({
+          role: "assistant",
+          timestamp: obj.created_at || undefined,
+          toolCount: 0,
+          textCount: 0,
+          thinkingCount: 0,
+          blocks,
+          raw: obj,
+        });
+        continue;
+      }
+      if (obj.type === "GENERIC") {
+        const text = String(obj.content ?? "");
+        const isError = obj.status === "ERROR";
+        const target = agyPending.shift();
+        if (target) {
+          target.result = text;
+          target.isError = isError;
+        } else if (text.trim()) {
+          turns.push({
+            role: "system",
+            timestamp: obj.created_at || undefined,
+            toolCount: 0,
+            textCount: 0,
+            thinkingCount: 0,
+            blocks: [{ type: "tool_result", content: text, is_error: isError }],
+            raw: obj,
+          });
+        }
+        continue;
+      }
       const role: string =
         obj.type ||
         obj.role ||
@@ -3665,12 +3880,16 @@ function describeTool(name: string, input: any): string {
   switch (name) {
     case "Bash":
       return clip(input.description || input.command || "", 80);
+    case "run_command":
+      return clip(input.toolSummary || input.CommandLine || "", 80);
     case "Read":
-      return clip(input.file_path || "", 80);
     case "Write":
-      return clip(input.file_path || "", 80);
     case "Edit":
       return clip(input.file_path || "", 80);
+    case "read_file":
+    case "write_file":
+    case "edit_file":
+      return clip(input.Path || "", 80);
     case "Glob":
       return clip(input.pattern || "", 80);
     case "Grep":
@@ -3682,11 +3901,16 @@ function describeTool(name: string, input: any): string {
       return Array.isArray(input.todos) ? `${input.todos.length} todos` : "";
     case "WebFetch":
     case "WebSearch":
+    case "search_web":
       return clip(input.url || input.query || "", 80);
     case "Skill":
       return clip(input.skill || "", 40);
     case "Agent":
       return clip(input.description || input.subagent_type || "", 60);
+    case "invoke_subagent":
+      return clip(input.Role || input.TypeName || input.Prompt || "", 60);
+    case "manage_task":
+      return clip(`${input.Action || ""} ${input.TaskId || ""}`, 60);
   }
   // generic: first string-valued prop
   for (const [k, v] of Object.entries(input)) {
@@ -3800,10 +4024,20 @@ function SessionDetail({
   }, [sessionId]);
   const fileCount = hubData?.bundle?.files?.length || 0;
   const linkCount = hubData?.links?.length || 0;
+  const provider = hubData?.provider || providerFromPath(path);
+  const heading =
+    hubData?.topic ||
+    (path.endsWith("/transcript.jsonl") || path.endsWith("/transcript_full.jsonl")
+      ? sessionId.slice(0, 12)
+      : path.split("/").pop());
   return (
     <>
       <header className="detail-head">
-        <h2 style={{ marginTop: 0, marginBottom: 0 }}>{path.split("/").pop()}</h2>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <ProviderChip provider={provider} />
+          <h2 style={{ marginTop: 0, marginBottom: 0 }}>{heading}</h2>
+          {hubData?.model && <span className="chip model-chip">{hubData.model}</span>}
+        </div>
         <div className="meta">
           <span style={{ fontFamily: '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace', opacity: 0.7 }}>{path}</span>
           <CopyButton text={path} label="copy file path" />
@@ -4283,12 +4517,15 @@ function fenced(path: string, body: string): string {
 function SessionHubHeader({ data }: { data: main.SessionHubData | null }) {
   const b = data?.bundle;
   const [promptOpen, setPromptOpen] = useState(false);
-  useEffect(() => setPromptOpen(false), [b?.session_id]);
-  if (!b) return null;
-  const resume = b.resume ? (b.cwd ? `cd ${b.cwd} && ${b.resume}` : b.resume) : "";
+  useEffect(() => setPromptOpen(false), [data?.sessionId, b?.session_id]);
+  if (!data && !b) return null;
+  const cwd = b?.cwd || data?.cwd || "";
+  const rawResume = b?.resume || data?.resume || "";
+  const resume = rawResume ? (cwd ? `cd ${cwd} && ${rawResume}` : rawResume) : "";
+  if (!b && !resume && !cwd) return null;
   return (
     <div className="hub-meta">
-      {b.first_prompt && (
+      {b?.first_prompt && (
         <div
           className={`hub-prompt ${promptOpen ? "open" : ""}`}
           title={promptOpen ? "" : "click to show the full prompt"}
@@ -4298,7 +4535,7 @@ function SessionHubHeader({ data }: { data: main.SessionHubData | null }) {
         </div>
       )}
       <div className="meta">
-        {b.first_prompt && (
+        {b?.first_prompt && (
           <>
             <button className="mini-btn" onClick={() => setPromptOpen(!promptOpen)}>
               {promptOpen ? "collapse prompt" : "full prompt"}
@@ -4306,15 +4543,19 @@ function SessionHubHeader({ data }: { data: main.SessionHubData | null }) {
             <CopyButton text={b.first_prompt} label="copy prompt" />
           </>
         )}
-        {b.branch && <span>branch: {b.branch}</span>}
-        <span style={{ fontFamily: '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace', opacity: 0.7 }}>{shortPath(b.dir)}</span>
-        <CopyButton text={b.dir} label="copy bundle path" />
-        <button className="mini-btn" onClick={() => OpenPath(b.dir, false)}>
-          open bundle
-        </button>
+        {b?.branch && <span>branch: {b.branch}</span>}
+        {b?.dir && (
+          <>
+            <span style={{ fontFamily: '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace', opacity: 0.7 }}>{shortPath(b.dir)}</span>
+            <CopyButton text={b.dir} label="copy bundle path" />
+            <button className="mini-btn" onClick={() => OpenPath(b.dir, false)}>
+              open bundle
+            </button>
+          </>
+        )}
         {resume && (
           <>
-            <span style={{ fontFamily: '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace', opacity: 0.7 }}>{b.resume}</span>
+            <span style={{ fontFamily: '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace', opacity: 0.7 }}>{rawResume}</span>
             <CopyButton text={resume} label="copy resume command" />
           </>
         )}
@@ -4691,10 +4932,12 @@ function DaySessionRow({ row, onClick }: { row: hub.DaySession; onClick: () => v
   return (
     <div data-nav="open" tabIndex={-1} className="result-row" onClick={onClick}>
       <div className="row-head">
+        <ProviderChip provider={row.provider || providerFromPath(row.transcript)} />
         <span className="row-meta">
           {clock(row.first_ts)}–{clock(row.last_ts)}
         </span>
         <span className="row-title">{row.first_prompt || row.topic || row.session_id.slice(0, 8)}</span>
+        {row.model && <span className="chip model-chip">{row.model}</span>}
       </div>
       <div className="row-meta">
         <strong>{row.project}</strong>

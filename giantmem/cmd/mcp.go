@@ -57,6 +57,9 @@ Read tool calls are HIDDEN by default (high-volume noise). Pass include_read=tru
 		mcp.WithString("source_type",
 			mcp.Description(`filter by source: "workspace", "session", or "domain"`),
 		),
+		mcp.WithString("provider",
+			mcp.Description(`filter sessions by provider: "claude" or "agy"`),
+		),
 		mcp.WithString("topic",
 			mcp.Description(`filter by session topic (e.g. "auth", "api", "bug", "feature")`),
 		),
@@ -92,9 +95,11 @@ func registerExtraTools(s *server.MCPServer) {
 	s.AddTool(
 		mcp.NewTool("list_sessions",
 			append([]mcp.ToolOption{
-				mcp.WithDescription("List recent Claude sessions, ordered newest first."),
+				mcp.WithDescription("List recent Claude and Antigravity sessions, ordered newest first."),
 				mcp.WithString("project",
 					mcp.Description(`filter by project (LIKE match: "chat-orchestrator" matches "dev/ai/chat-orchestrator")`)),
+				mcp.WithString("provider",
+					mcp.Description(`filter by provider: "claude" or "agy"`)),
 				mcp.WithNumber("limit",
 					mcp.Description("max rows (default 20)"),
 					mcp.Min(1), mcp.Max(200)),
@@ -310,6 +315,7 @@ type searchArgs struct {
 	Query       string  `json:"query"`
 	Project     string  `json:"project"`
 	SourceType  string  `json:"source_type"`
+	Provider    string  `json:"provider"`
 	Topic       string  `json:"topic"`
 	ToolFilter  string  `json:"tool_filter"`
 	ExtFilter   string  `json:"ext_filter"`
@@ -321,6 +327,8 @@ type searchHit struct {
 	Filepath   string  `json:"filepath"`
 	Project    string  `json:"project"`
 	SourceType string  `json:"source_type"`
+	Provider   string  `json:"provider,omitempty"`
+	Model      string  `json:"model,omitempty"`
 	DirType    string  `json:"dir_type,omitempty"`
 	Topic      string  `json:"topic,omitempty"`
 	SessionID  string  `json:"session_id,omitempty"`
@@ -334,6 +342,7 @@ type searchHit struct {
 type matchHit struct {
 	Filepath  string   `json:"filepath"`
 	Project   string   `json:"project"`
+	Provider  string   `json:"provider,omitempty"`
 	SessionID string   `json:"session_id,omitempty"`
 	Timestamp string   `json:"timestamp"`
 	Line      int      `json:"line"`
@@ -363,7 +372,7 @@ func searchHandler(ctx context.Context, req mcp.CallToolRequest, args searchArgs
 	wantPerLine := len(tools) > 0 || len(exts) > 0
 
 	sanitized := search.SanitizeFTSQuery(args.Query)
-	hits, err := mcpSearch(d, sanitized, args.Project, args.SourceType, args.Topic, limit)
+	hits, err := mcpSearch(d, sanitized, args.Project, args.SourceType, args.Provider, args.Topic, limit)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -391,6 +400,8 @@ func searchHandler(ctx context.Context, req mcp.CallToolRequest, args searchArgs
 			DirType:    h.DirType,
 			Filepath:   h.Filepath,
 			SourceType: h.SourceType,
+			Provider:   h.Provider,
+			Model:      h.Model,
 			SessionID:  h.SessionID,
 			Topic:      h.Topic,
 		})
@@ -414,6 +425,7 @@ func searchHandler(ctx context.Context, req mcp.CallToolRequest, args searchArgs
 		mh := matchHit{
 			Filepath:  r.Hit.Filepath,
 			Project:   r.Hit.Project,
+			Provider:  r.Hit.Provider,
 			SessionID: r.Hit.SessionID,
 			Timestamp: r.Hit.Timestamp,
 			Line:      r.Line,
@@ -485,7 +497,7 @@ func readSessionLine(path string, line int) (sessionLineSummary, bool) {
 	return sessionLineSummary{}, false
 }
 
-func mcpSearch(d *sql.DB, query, project, sourceType, topic string, limit int) ([]searchHit, error) {
+func mcpSearch(d *sql.DB, query, project, sourceType, provider, topic string, limit int) ([]searchHit, error) {
 	var conds []string
 	var qargs []any
 	conds = append(conds, "documents_fts MATCH ?")
@@ -498,6 +510,10 @@ func mcpSearch(d *sql.DB, query, project, sourceType, topic string, limit int) (
 		conds = append(conds, "d.source_type = ?")
 		qargs = append(qargs, sourceType)
 	}
+	if provider != "" {
+		conds = append(conds, "COALESCE(d.provider,'claude') = ?")
+		qargs = append(qargs, normalizeProvider(provider))
+	}
 	if topic != "" {
 		conds = append(conds, "d.topic = ?")
 		qargs = append(qargs, topic)
@@ -509,6 +525,7 @@ func mcpSearch(d *sql.DB, query, project, sourceType, topic string, limit int) (
 
 	q := fmt.Sprintf(`
         SELECT d.filepath, d.project, d.timestamp, d.source_type,
+               COALESCE(d.provider,'claude'), COALESCE(d.model,''),
                COALESCE(d.dir_type,''), COALESCE(d.session_id,''),
                COALESCE(d.topic,''), bm25(documents_fts),
                snippet(documents_fts, 0, '>>>', '<<<', '...', 40)
@@ -531,7 +548,7 @@ func mcpSearch(d *sql.DB, query, project, sourceType, topic string, limit int) (
 		var h searchHit
 		var rank float64
 		if err := rows.Scan(&h.Filepath, &h.Project, &h.Timestamp, &h.SourceType,
-			&h.DirType, &h.SessionID, &h.Topic, &rank, &h.Snippet); err != nil {
+			&h.Provider, &h.Model, &h.DirType, &h.SessionID, &h.Topic, &rank, &h.Snippet); err != nil {
 			return nil, err
 		}
 		days := daysFromTimestamp(h.Timestamp, now)

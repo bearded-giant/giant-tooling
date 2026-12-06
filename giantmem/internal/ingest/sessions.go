@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bearded-giant/giant-tooling/giantmem/internal/project"
+	"github.com/bearded-giant/giant-tooling/giantmem/internal/sessions"
 )
 
 var (
@@ -25,6 +26,8 @@ type SessionExtract struct {
 	Text      string
 	SessionID string
 	Cwd       string
+	Provider  string
+	Model     string
 }
 
 // ExtractSessionText streams a JSONL conversation and returns indexable text.
@@ -36,13 +39,18 @@ func ExtractSessionText(jsonlPath string) (*SessionExtract, error) {
 	}
 	defer f.Close()
 
-	sessionID := strings.TrimSuffix(filepath.Base(jsonlPath), ".jsonl")
+	sessionID := sessions.SessionIDFromPath(jsonlPath)
 	var (
 		texts        []string
 		filesTouched = map[string]bool{}
 		bashCmds     []string
 		cwd          string
+		provider     = "claude"
+		model        string
 	)
+	if sessions.IsAgyPath(jsonlPath) {
+		provider = "agy"
+	}
 
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 1024*1024), 16*1024*1024)
@@ -65,14 +73,53 @@ func ExtractSessionText(jsonlPath string) (*SessionExtract, error) {
 			}
 		}
 		msgType, _ := msg["type"].(string)
-		message, _ := msg["message"].(map[string]any)
-		content := message["content"]
-
 		switch msgType {
+		case "USER_INPUT":
+			provider = "agy"
+			if raw, _ := msg["content"].(string); raw != "" {
+				if txt := sessions.UnwrapUserRequest(raw); txt != "" {
+					texts = append(texts, txt)
+				}
+			}
+		case "PLANNER_RESPONSE":
+			provider = "agy"
+			if m, _ := msg["model"].(string); m != "" && m != "<synthetic>" {
+				model = m
+			}
+			if txt, _ := msg["content"].(string); strings.TrimSpace(txt) != "" {
+				texts = append(texts, txt)
+			}
+			if tcs, ok := msg["tool_calls"].([]any); ok {
+				for _, item := range tcs {
+					tc, ok := item.(map[string]any)
+					if !ok {
+						continue
+					}
+					name, _ := tc["name"].(string)
+					rawArgs, _ := tc["args"].(map[string]any)
+					args := sessions.DecodeAgyArgs(rawArgs)
+					if fp := sessions.AgyToolFilePath(name, args); fp != "" {
+						filesTouched[fp] = true
+					}
+					if name == "run_command" {
+						if cmd, _ := args["CommandLine"].(string); cmd != "" {
+							if len(cmd) > 150 {
+								cmd = cmd[:150]
+							}
+							bashCmds = append(bashCmds, cmd)
+						}
+					}
+				}
+			}
 		case "human", "user":
-			extractTextBlocks(content, &texts, true)
+			message, _ := msg["message"].(map[string]any)
+			extractTextBlocks(message["content"], &texts, true)
 		case "assistant":
-			extractAssistantBlocks(content, &texts, filesTouched, &bashCmds)
+			message, _ := msg["message"].(map[string]any)
+			if m, _ := message["model"].(string); m != "" && m != "<synthetic>" {
+				model = m
+			}
+			extractAssistantBlocks(message["content"], &texts, filesTouched, &bashCmds)
 		}
 	}
 	if len(texts) == 0 {
@@ -108,6 +155,8 @@ func ExtractSessionText(jsonlPath string) (*SessionExtract, error) {
 		Text:      strings.Join(parts, "\n"),
 		SessionID: sessionID,
 		Cwd:       cwd,
+		Provider:  provider,
+		Model:     model,
 	}, nil
 }
 
@@ -194,8 +243,14 @@ func ProjectFromCwd(cwd, archiveBase string) string {
 	parts := strings.Split(filepath.ToSlash(filepath.Clean(cwd)), "/")
 	for i, p := range parts {
 		if strings.HasSuffix(p, "-wt") && i+1 < len(parts) {
+			if parts[i+1] == ".bare" {
+				return p
+			}
 			return p + "-" + parts[i+1]
 		}
+	}
+	if n := len(parts); n >= 4 && parts[n-2] == "worktrees" && parts[n-3] == ".claude" {
+		return parts[n-4]
 	}
 	return filepath.Base(cwd)
 }

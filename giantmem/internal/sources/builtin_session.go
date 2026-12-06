@@ -94,6 +94,8 @@ func (s *claudeJSONLSource) Emit(ctx context.Context, opts EmitOptions) (<-chan 
 				SessionID:  extract.SessionID,
 				Topic:      topic,
 				Cwd:        extract.Cwd,
+				Provider:   "claude",
+				Model:      extract.Model,
 				Content:    extract.Text,
 			}
 			if agentID != "" {

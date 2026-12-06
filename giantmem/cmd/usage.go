@@ -35,6 +35,7 @@ type usageConfig struct {
 
 type usageRow struct {
 	Day       string  `json:"day"`
+	Provider  string  `json:"provider"`
 	Account   string  `json:"account"`
 	Model     string  `json:"model"`
 	Messages  int64   `json:"messages"`
@@ -100,6 +101,7 @@ rows; [usage] in config.toml labels orgs and overrides prices.`,
 			if err := rows.Scan(&r.Day, &r.Account, &r.Model, &r.Messages, &r.Input, &r.Cache5m, &r.Cache1h, &r.CacheRead, &r.Output, &r.Cost); err != nil {
 				return err
 			}
+			r.Provider = providerForModel(r.Model, r.Account)
 			k := r.Account + "\x00" + r.Model
 			running[k] += r.Cost
 			r.Running = running[k]
@@ -193,25 +195,36 @@ func effectivePrices(uc usageConfig) map[string]usage.Price {
 }
 
 func printUsage(rows []usageRow) {
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "DAY\tACCOUNT\tMODEL\tMSGS\tINPUT\tCACHE_W\tCACHE_R\tOUTPUT\tCOST\tRUNNING")
+	headers := []string{"DAY", "PROVIDER", "ACCOUNT", "MODEL", "MSGS", "INPUT", "CACHE_W", "CACHE_R", "OUTPUT", "COST", "RUNNING"}
+	trows := make([][]string, 0, len(rows)+8)
 	byAccount, byModel := map[string]float64{}, map[string]float64{}
 	var total float64
 	for _, r := range rows {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%.2f\t%.2f\n", r.Day, r.Account, r.Model, r.Messages,
-			tok(r.Input), tok(r.Cache5m+r.Cache1h), tok(r.CacheRead), tok(r.Output), r.Cost, r.Running)
+		trows = append(trows, []string{
+			r.Day,
+			normalizeProvider(r.Provider),
+			r.Account,
+			r.Model,
+			fmt.Sprint(r.Messages),
+			tok(r.Input),
+			tok(r.Cache5m + r.Cache1h),
+			tok(r.CacheRead),
+			tok(r.Output),
+			fmt.Sprintf("%.2f", r.Cost),
+			fmt.Sprintf("%.2f", r.Running),
+		})
 		byAccount[r.Account] += r.Cost
 		byModel[r.Model] += r.Cost
 		total += r.Cost
 	}
 	for _, k := range sortedKeysF(byAccount) {
-		fmt.Fprintf(w, "total\t%s\t\t\t\t\t\t\t%.2f\t\n", k, byAccount[k])
+		trows = append(trows, []string{"total", "", k, "", "", "", "", "", "", fmt.Sprintf("%.2f", byAccount[k]), ""})
 	}
 	for _, k := range sortedKeysF(byModel) {
-		fmt.Fprintf(w, "total\t\t%s\t\t\t\t\t\t%.2f\t\n", k, byModel[k])
+		trows = append(trows, []string{"total", "", "", k, "", "", "", "", "", fmt.Sprintf("%.2f", byModel[k]), ""})
 	}
-	fmt.Fprintf(w, "total\t\t\t\t\t\t\t\t%.2f\t\n", total)
-	w.Flush()
+	trows = append(trows, []string{"total", "", "", "", "", "", "", "", "", fmt.Sprintf("%.2f", total), ""})
+	_ = writeAlignedTable(os.Stdout, headers, trows, 1)
 }
 
 func sortedKeysF(m map[string]float64) []string {

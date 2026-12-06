@@ -21,6 +21,12 @@ import (
 // SessionHubData is everything the session detail tabs need beyond the transcript.
 type SessionHubData struct {
 	SessionID   string      `json:"sessionId"`
+	Provider    string      `json:"provider,omitempty"`
+	Model       string      `json:"model,omitempty"`
+	Topic       string      `json:"topic,omitempty"`
+	Project     string      `json:"project,omitempty"`
+	Cwd         string      `json:"cwd,omitempty"`
+	Resume      string      `json:"resume,omitempty"`
 	Link        string      `json:"link"`
 	Bundle      *hub.Bundle `json:"bundle,omitempty"`
 	BundleError string      `json:"bundleError,omitempty"`
@@ -35,6 +41,20 @@ func (a *App) SessionHub(sessionID string) (SessionHubData, error) {
 	if a.archive == nil || sessionID == "" {
 		return out, nil
 	}
+	_ = a.archive.QueryRow(
+		`SELECT COALESCE(provider,'claude'), COALESCE(model,''), COALESCE(topic,''), COALESCE(project,''), COALESCE(cwd,'')
+           FROM documents
+          WHERE source_type = 'session' AND session_id = ?
+          ORDER BY timestamp DESC LIMIT 1`, sessionID,
+	).Scan(&out.Provider, &out.Model, &out.Topic, &out.Project, &out.Cwd)
+	if out.Provider == "" {
+		out.Provider = "claude"
+	}
+	cliBin := "claude"
+	if out.Provider == "agy" {
+		cliBin = "agy"
+	}
+	out.Resume = fmt.Sprintf("%s --resume %s", cliBin, sessionID)
 	if err := a.archive.QueryRow(
 		`SELECT COUNT(*), COALESCE(SUM(is_error),0) FROM tool_uses WHERE session_id = ?`, sessionID,
 	).Scan(&out.Calls, &out.Errors); err != nil {
@@ -66,7 +86,7 @@ type SessionReportsData struct {
 }
 
 func (a *App) SessionReports(path string) (SessionReportsData, error) {
-	path = hub.TranscriptPath(archiveBase(), path, "")
+	path = hub.TranscriptPath(archiveBase(), path, sessions.SessionIDFromPath(path))
 	rs, err := sessions.Reports(path)
 	if err != nil {
 		return SessionReportsData{}, err
@@ -141,7 +161,7 @@ func (a *App) DaySessions(day string) ([]hub.DaySession, error) {
 
 // ResolveTranscript swaps a pruned transcript path for its bundle snapshot.
 func (a *App) ResolveTranscript(path string) string {
-	return hub.TranscriptPath(archiveBase(), path, "")
+	return hub.TranscriptPath(archiveBase(), path, sessions.SessionIDFromPath(path))
 }
 
 // TranscriptForSession resolves a session id (deep links carry only the id).
@@ -289,7 +309,7 @@ func (a *App) indexedToolUses(f ToolUseFilter) ([]ToolUseHit, bool, error) {
 	if a.archive.QueryRow(`SELECT COUNT(*) FROM (SELECT 1 FROM tool_uses LIMIT 1)`).Scan(&n) != nil || n == 0 {
 		return nil, false, nil
 	}
-	q := hub.ToolQuery{Match: f.Query, Tool: f.ToolName, Project: f.Project, Errors: f.ErrorsOnly, Starred: f.StarredOnly, Limit: f.Limit, WithIO: true}
+	q := hub.ToolQuery{Match: f.Query, Tool: f.ToolName, Project: f.Project, Provider: f.Provider, Errors: f.ErrorsOnly, Starred: f.StarredOnly, Limit: f.Limit, WithIO: true}
 	if f.Since != "" {
 		t, err := search.ParseSince(f.Since)
 		if err != nil {
@@ -321,6 +341,7 @@ func (a *App) indexedToolUses(f ToolUseFilter) ([]ToolUseHit, bool, error) {
 			SessionID:    r.SessionID,
 			AgentID:      r.AgentID,
 			Project:      r.Project,
+			Provider:     r.Provider,
 			Timestamp:    r.TS,
 			TurnIndex:    r.Seq,
 			ToolName:     r.Tool,

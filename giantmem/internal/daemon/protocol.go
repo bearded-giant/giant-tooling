@@ -40,6 +40,7 @@ type FindParams struct {
 	Project     string `json:"project,omitempty"`
 	DirType     string `json:"dir_type,omitempty"`
 	SourceType  string `json:"source_type,omitempty"`
+	Provider    string `json:"provider,omitempty"`
 	Feature     string `json:"feature,omitempty"`
 	Latest      bool   `json:"latest,omitempty"`
 	LiveOnly    bool   `json:"live_only,omitempty"`

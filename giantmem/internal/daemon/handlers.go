@@ -27,6 +27,7 @@ func (s *Server) handleFind(req *Request) *Response {
 		Project:     fp.Project,
 		DirType:     fp.DirType,
 		SourceType:  fp.SourceType,
+		Provider:    fp.Provider,
 		Feature:     fp.Feature,
 		Latest:      fp.Latest,
 		LiveOnly:    fp.LiveOnly,

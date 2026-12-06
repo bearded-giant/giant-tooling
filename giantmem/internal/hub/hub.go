@@ -16,12 +16,14 @@ import (
 	"time"
 
 	"github.com/bearded-giant/giant-tooling/giantmem/internal/search"
+	"github.com/bearded-giant/giant-tooling/giantmem/internal/sessions"
 )
 
 type ToolUse struct {
 	SessionID  string `json:"session_id"`
 	AgentID    string `json:"agent_id,omitempty"`
 	Project    string `json:"project"`
+	Provider   string `json:"provider,omitempty"`
 	Seq        int    `json:"seq"`
 	TS         string `json:"ts,omitempty"`
 	Tool       string `json:"tool"`
@@ -65,6 +67,7 @@ func FileLink(sessionID, rel string) string {
 
 type Bundle struct {
 	SessionID   string       `json:"session_id"`
+	Provider    string       `json:"provider,omitempty"`
 	Cwd         string       `json:"cwd,omitempty"`
 	Branch      string       `json:"branch,omitempty"`
 	FirstPrompt string       `json:"first_prompt,omitempty"`
@@ -87,6 +90,8 @@ type Agent struct {
 type DaySession struct {
 	SessionID   string `json:"session_id"`
 	Project     string `json:"project"`
+	Provider    string `json:"provider,omitempty"`
+	Model       string `json:"model,omitempty"`
 	Topic       string `json:"topic,omitempty"`
 	Transcript  string `json:"transcript"`
 	FirstTS     string `json:"first_ts"`
@@ -106,6 +111,7 @@ type ToolQuery struct {
 	Match     string
 	Tool      string
 	Project   string
+	Provider  string
 	Agent     string
 	Errors    bool
 	Starred   bool
@@ -162,8 +168,13 @@ func QueryToolUses(d *sql.DB, q ToolQuery) ([]ToolUse, error) {
 		args = append(args, search.SanitizeFTSQuery(q.Match))
 	}
 	from += " LEFT JOIN starred_tool_uses s ON s.session_id = t.session_id AND s.agent_id = t.agent_id AND s.seq = t.seq"
+	from += " LEFT JOIN documents doc ON doc.session_id = t.session_id AND doc.source_type = 'session'"
 	if q.Starred {
 		conds = append(conds, "s.seq IS NOT NULL")
+	}
+	if q.Provider != "" {
+		conds = append(conds, "COALESCE(doc.provider, 'claude') = ?")
+		args = append(args, q.Provider)
 	}
 	where, args := toolWhere(q, conds, args)
 	order := "t.ts DESC, t.seq DESC"
@@ -177,7 +188,7 @@ func QueryToolUses(d *sql.DB, q ToolQuery) ([]ToolUse, error) {
 	if q.WithIO {
 		io = "t.input, COALESCE(t.result_head,'')"
 	}
-	sqlq := fmt.Sprintf(`SELECT t.session_id, t.agent_id, t.project, t.seq, COALESCE(t.ts,''),
+	sqlq := fmt.Sprintf(`SELECT t.session_id, t.agent_id, t.project, COALESCE(doc.provider,'claude'), t.seq, COALESCE(t.ts,''),
                                 t.tool, t.summary, t.is_error, s.seq IS NOT NULL, %s
                            FROM %s %s ORDER BY %s`, io, from, where, order)
 	if q.Limit > 0 {
@@ -193,7 +204,7 @@ func QueryToolUses(d *sql.DB, q ToolQuery) ([]ToolUse, error) {
 	for rows.Next() {
 		var r ToolUse
 		var isErr int
-		if err := rows.Scan(&r.SessionID, &r.AgentID, &r.Project, &r.Seq, &r.TS, &r.Tool, &r.Summary, &isErr, &r.Starred, &r.Input, &r.ResultHead); err != nil {
+		if err := rows.Scan(&r.SessionID, &r.AgentID, &r.Project, &r.Provider, &r.Seq, &r.TS, &r.Tool, &r.Summary, &isErr, &r.Starred, &r.Input, &r.ResultHead); err != nil {
 			return nil, err
 		}
 		r.IsError = isErr == 1
@@ -386,7 +397,9 @@ func Day(d *sql.DB, archiveBase, since, until string) ([]DaySession, error) {
 	}
 	rows, err := d.Query(`
         SELECT t.session_id, MIN(t.ts), MAX(t.ts), COUNT(*), SUM(t.is_error),
-               COALESCE(doc.canonical_project, doc.project, MAX(t.project)), COALESCE(doc.topic,''), COALESCE(doc.filepath,''),
+               COALESCE(doc.canonical_project, doc.project, MAX(t.project)),
+               COALESCE(doc.provider,'claude'), COALESCE(doc.model,''),
+               COALESCE(doc.topic,''), COALESCE(doc.filepath,''),
                (SELECT COUNT(*) FROM session_links l WHERE l.session_id = t.session_id)
           FROM tool_uses t
           LEFT JOIN documents doc ON doc.session_id = t.session_id AND doc.source_type = 'session'
@@ -400,7 +413,7 @@ func Day(d *sql.DB, archiveBase, since, until string) ([]DaySession, error) {
 	var out []DaySession
 	for rows.Next() {
 		var s DaySession
-		if err := rows.Scan(&s.SessionID, &s.FirstTS, &s.LastTS, &s.Calls, &s.Errors, &s.Project, &s.Topic, &s.Transcript, &s.Links); err != nil {
+		if err := rows.Scan(&s.SessionID, &s.FirstTS, &s.LastTS, &s.Calls, &s.Errors, &s.Project, &s.Provider, &s.Model, &s.Topic, &s.Transcript, &s.Links); err != nil {
 			return nil, err
 		}
 		if b, err := LoadBundle(archiveBase, s.SessionID); err == nil {
@@ -408,6 +421,9 @@ func Day(d *sql.DB, archiveBase, since, until string) ([]DaySession, error) {
 			s.Files = len(b.Files)
 		}
 		s.Transcript = TranscriptPath(archiveBase, s.Transcript, s.SessionID)
+		if s.FirstPrompt == "" && s.Transcript != "" {
+			s.FirstPrompt = sessions.FirstPrompt(s.Transcript)
+		}
 		s.ActiveSec = active[s.SessionID]
 		out = append(out, s)
 	}
@@ -424,12 +440,14 @@ func TranscriptPath(archiveBase, jsonlPath, sessionID string) string {
 		}
 	}
 	if sessionID == "" && jsonlPath != "" {
-		sessionID = strings.TrimSuffix(filepath.Base(jsonlPath), ".jsonl")
+		sessionID = sessions.SessionIDFromPath(jsonlPath)
 	}
 	if dir := bundleDir(archiveBase, sessionID); dir != "" {
-		snap := filepath.Join(dir, "claude", "transcript.jsonl")
-		if _, err := os.Stat(snap); err == nil {
-			return snap
+		for _, sub := range []string{"claude", "agy"} {
+			snap := filepath.Join(dir, sub, "transcript.jsonl")
+			if _, err := os.Stat(snap); err == nil {
+				return snap
+			}
 		}
 	}
 	return jsonlPath

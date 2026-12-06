@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/bearded-giant/giant-tooling/giantmem/internal/db"
@@ -26,7 +25,7 @@ var (
 
 var mrCmd = &cobra.Command{
 	Use:   "mr",
-	Short: "MRs/PRs that Claude sessions opened or touched: which session, which worktree, live status",
+	Short: "MRs/PRs that Claude/Antigravity sessions opened or touched: which session, which worktree, live status",
 }
 
 var mrWhoseCmd = &cobra.Command{
@@ -95,8 +94,8 @@ var mrListCmd = &cobra.Command{
 		if mrJSON {
 			return output.JSON(list)
 		}
-		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "MR\tSTATE\tTITLE\tBRANCH\tOPENER\tDIR\tURL")
+		headers := []string{"MR", "STATE", "TITLE", "BRANCH", "PROVIDER", "OPENER", "DIR", "URL"}
+		rows := make([][]string, 0, len(list))
 		touched := false
 		for _, m := range list {
 			title, branch := "", ""
@@ -108,9 +107,18 @@ var mrListCmd = &cobra.Command{
 				opener = "~" + opener
 				touched = true
 			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", m.Label, statusCell(m.Status), clipText(title, 40), branch, opener, tildePath(m.Opener.Cwd), m.URL)
+			rows = append(rows, []string{
+				m.Label,
+				statusCell(m.Status),
+				clipText(title, 40),
+				branch,
+				normalizeProvider(m.Opener.Provider),
+				opener,
+				tildePath(m.Opener.Cwd),
+				m.URL,
+			})
 		}
-		if err := w.Flush(); err != nil {
+		if err := writeAlignedTable(os.Stdout, headers, rows, 4); err != nil {
 			return err
 		}
 		if touched {
@@ -152,6 +160,7 @@ func printWhose(m mrs.MR) {
 			fmt.Printf("  checkout  %s\n", co)
 		}
 	}
+	color := colorEnabled(os.Stdout)
 	for _, s := range m.Sessions {
 		role := s.Role
 		if s.Role != "opened" && s.SessionID == m.Opener.SessionID && s.TS == m.Opener.TS {
@@ -161,7 +170,7 @@ func printWhose(m mrs.MR) {
 		if s.RanIn != "" {
 			ran = "  (ran in " + tildePath(s.RanIn) + ")"
 		}
-		fmt.Printf("  %-9s %s  %s  %s%s\n", role, s.SessionID[:min(8, len(s.SessionID))], shortTS(s.TS), tildePath(s.Cwd), ran)
+		fmt.Printf("  %-9s %s %s  %s  %s%s\n", role, providerTag(s.Provider, color), s.SessionID[:min(8, len(s.SessionID))], shortTS(s.TS), tildePath(s.Cwd), ran)
 		if s.Resume != "" {
 			fmt.Printf("            %s\n", s.Resume)
 		}

@@ -19,6 +19,9 @@ type Report struct {
 type reportRow struct {
 	Type             string `json:"type"`
 	Timestamp        string `json:"timestamp"`
+	CreatedAt        string `json:"created_at"`
+	Content          string `json:"content"`
+	ToolCalls        []any  `json:"tool_calls"`
 	IsMeta           bool   `json:"isMeta"`
 	IsSidechain      bool   `json:"isSidechain"`
 	IsCompactSummary bool   `json:"isCompactSummary"`
@@ -56,6 +59,21 @@ func Reports(jsonlPath string) ([]Report, error) {
 			continue
 		}
 		switch r.Type {
+		case "USER_INPUT":
+			p, ok := promptCaption(UnwrapUserRequest(r.Content))
+			if !ok {
+				continue
+			}
+			flush()
+			prompt = p
+		case "PLANNER_RESPONSE":
+			if strings.TrimSpace(r.Content) != "" {
+				trail = append(trail, r.Content)
+				last, lastTS = r.Content, r.CreatedAt
+			}
+			if len(r.ToolCalls) > 0 {
+				trail = nil
+			}
 		case "user":
 			if r.IsMeta || r.IsCompactSummary {
 				trail = nil
@@ -92,7 +110,16 @@ func FirstPrompt(jsonlPath string) string {
 	sc.Buffer(make([]byte, 1024*1024), 16*1024*1024)
 	for sc.Scan() {
 		var r reportRow
-		if json.Unmarshal(sc.Bytes(), &r) != nil || r.Type != "user" || r.IsMeta || r.IsSidechain {
+		if json.Unmarshal(sc.Bytes(), &r) != nil || r.IsMeta || r.IsSidechain {
+			continue
+		}
+		if r.Type == "USER_INPUT" {
+			if s := UnwrapUserRequest(r.Content); s != "" {
+				return s
+			}
+			continue
+		}
+		if r.Type != "user" {
 			continue
 		}
 		// same rule as the bundle hook: hook output and slash-command wrappers arrive as user turns

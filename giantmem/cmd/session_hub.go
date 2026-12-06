@@ -35,6 +35,7 @@ var (
 	hubLimit   int
 	hubLinks   bool
 	hubStarred bool
+	hubProv    string
 )
 
 var sessToolsCmd = &cobra.Command{
@@ -144,12 +145,13 @@ var toolsFindCmd = &cobra.Command{
 		}
 		defer a.Close()
 		hits, err := hub.QueryToolUses(a, hub.ToolQuery{
-			Match:   strings.Join(args, " "),
-			Tool:    hubTool,
-			Project: hubProject,
-			Errors:  hubErrors,
-			Starred: hubStarred,
-			Limit:   hubLimit,
+			Match:    strings.Join(args, " "),
+			Tool:     hubTool,
+			Project:  hubProject,
+			Provider: hubProv,
+			Errors:   hubErrors,
+			Starred:  hubStarred,
+			Limit:    hubLimit,
 		})
 		if err != nil {
 			return err
@@ -163,12 +165,45 @@ var toolsFindCmd = &cobra.Command{
 }
 
 func printToolUses(hits []hub.ToolUse, withSession bool) {
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	if withSession {
-		fmt.Fprintln(w, "SESSION\tPROJECT\tAGENT\tTOOL\tSUMMARY"+linkHeader())
-	} else {
-		fmt.Fprintln(w, "SEQ\tAGENT\tTOOL\tSUMMARY"+linkHeader())
+		headers := []string{"SESSION", "PROVIDER", "PROJECT", "AGENT", "TOOL", "SUMMARY"}
+		if hubLinks {
+			headers = append(headers, "LINK")
+		}
+		rows := make([][]string, 0, len(hits))
+		for _, h := range hits {
+			agent := "main"
+			if h.AgentID != "" {
+				agent = h.AgentID
+				if len(agent) > 10 {
+					agent = agent[:10]
+				}
+			}
+			summary := h.Summary
+			if h.IsError {
+				summary = "[error] " + summary
+			}
+			if h.Starred {
+				summary = "[*] " + summary
+			}
+			if len(summary) > 140 {
+				summary = summary[:140] + "..."
+			}
+			sid := h.SessionID
+			if len(sid) > 8 {
+				sid = sid[:8]
+			}
+			r := []string{sid, normalizeProvider(h.Provider), h.Project, agent, h.Tool, summary}
+			if hubLinks {
+				r = append(r, h.Link)
+			}
+			rows = append(rows, r)
+		}
+		_ = writeAlignedTable(os.Stdout, headers, rows, 1)
+		return
 	}
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "SEQ\tAGENT\tTOOL\tSUMMARY"+linkHeader())
 	for _, h := range hits {
 		agent := "main"
 		if h.AgentID != "" {
@@ -187,15 +222,7 @@ func printToolUses(hits []hub.ToolUse, withSession bool) {
 		if len(summary) > 140 {
 			summary = summary[:140] + "..."
 		}
-		if withSession {
-			sid := h.SessionID
-			if len(sid) > 8 {
-				sid = sid[:8]
-			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s%s\n", sid, h.Project, agent, h.Tool, summary, linkCell(h.Link))
-		} else {
-			fmt.Fprintf(w, "%d\t%s\t%s\t%s%s\n", h.Seq, agent, h.Tool, summary, linkCell(h.Link))
-		}
+		fmt.Fprintf(w, "%d\t%s\t%s\t%s%s\n", h.Seq, agent, h.Tool, summary, linkCell(h.Link))
 	}
 	w.Flush()
 }
@@ -226,6 +253,7 @@ func init() {
 	sessLinksCmd.Flags().BoolVar(&sessJSON, "json", false, "emit JSON")
 	toolsFindCmd.Flags().StringVar(&hubTool, "tool", "", "only this tool (SQL LIKE)")
 	toolsFindCmd.Flags().StringVarP(&hubProject, "project", "p", "", "project substring")
+	toolsFindCmd.Flags().StringVar(&hubProv, "provider", "", "filter by provider (claude|agy)")
 	toolsFindCmd.Flags().BoolVar(&hubErrors, "errors", false, "only calls whose result was an error")
 	toolsFindCmd.Flags().IntVarP(&hubLimit, "limit", "n", 30, "max rows")
 	toolsFindCmd.Flags().BoolVar(&sessJSON, "json", false, "emit JSON")

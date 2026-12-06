@@ -59,7 +59,7 @@ func getSessionBundleHandler(ctx context.Context, _ mcp.CallToolRequest, args ge
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	out := map[string]any{"session_id": r.ID, "project": r.Project, "jsonl_path": r.JSONLPath, "links": links, "link": hub.SessionLink(r.ID)}
+	out := map[string]any{"session_id": r.ID, "provider": normalizeProvider(r.Provider), "model": r.Model, "project": r.Project, "jsonl_path": r.JSONLPath, "links": links, "link": hub.SessionLink(r.ID)}
 	m, err := hub.LoadBundle(archiveBasePath(), r.ID)
 	if err != nil {
 		out["bundle_error"] = err.Error()

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -28,6 +27,8 @@ type ToolUse struct {
 // Transcript is the parsed transcript of a session.
 type Transcript struct {
 	SessionID     string
+	Provider      string
+	Model         string
 	Cwd           string
 	StartedAt     time.Time
 	EndedAt       time.Time
@@ -47,7 +48,11 @@ func Parse(jsonlPath string) (*Transcript, error) {
 	defer f.Close()
 
 	t := &Transcript{
-		SessionID: strings.TrimSuffix(filepath.Base(jsonlPath), ".jsonl"),
+		SessionID: SessionIDFromPath(jsonlPath),
+		Provider:  "claude",
+	}
+	if IsAgyPath(jsonlPath) {
+		t.Provider = "agy"
 	}
 	files := map[string]bool{}
 
@@ -67,8 +72,12 @@ func Parse(jsonlPath string) (*Transcript, error) {
 				t.Cwd = v
 			}
 		}
-		if ts, _ := msg["timestamp"].(string); ts != "" {
-			if parsed, err := time.Parse(time.RFC3339, ts); err == nil {
+		ts, _ := msg["timestamp"].(string)
+		if ts == "" {
+			ts, _ = msg["created_at"].(string)
+		}
+		if ts != "" {
+			if parsed, err := time.Parse(time.RFC3339Nano, ts); err == nil {
 				if t.StartedAt.IsZero() {
 					t.StartedAt = parsed
 				}
@@ -82,6 +91,50 @@ func Parse(jsonlPath string) (*Transcript, error) {
 		content := message["content"]
 
 		switch mtype {
+		case "USER_INPUT":
+			t.Provider = "agy"
+			raw, _ := msg["content"].(string)
+			text := UnwrapUserRequest(raw)
+			if text == "" {
+				continue
+			}
+			t.UserMsgs++
+			t.Turns = append(t.Turns, Turn{Role: "user", Text: text})
+		case "PLANNER_RESPONSE":
+			t.Provider = "agy"
+			if m, _ := msg["model"].(string); m != "" && m != "<synthetic>" {
+				t.Model = m
+			}
+			text, _ := msg["content"].(string)
+			var tools []ToolUse
+			if tcs, ok := msg["tool_calls"].([]any); ok {
+				for _, item := range tcs {
+					tc, ok := item.(map[string]any)
+					if !ok {
+						continue
+					}
+					name, _ := tc["name"].(string)
+					rawArgs, _ := tc["args"].(map[string]any)
+					args := DecodeAgyArgs(rawArgs)
+					name, args = NormalizeAgyTool(name, args)
+					tools = append(tools, ToolUse{Name: name, Input: args})
+					if fp := AgyToolFilePath(name, args); fp != "" {
+						files[fp] = true
+					}
+				}
+			}
+			if strings.TrimSpace(text) == "" && len(tools) == 0 {
+				continue
+			}
+			t.AssistantMsgs++
+			turn := Turn{Role: "assistant", Text: text, ToolUses: tools}
+			for _, tu := range tools {
+				turn.ToolNames = append(turn.ToolNames, tu.Name)
+				if tu.Name == "run_command" {
+					t.BashCount++
+				}
+			}
+			t.Turns = append(t.Turns, turn)
 		case "human", "user":
 			text := combineText(content, true)
 			if strings.TrimSpace(text) == "" {
@@ -90,6 +143,9 @@ func Parse(jsonlPath string) (*Transcript, error) {
 			t.UserMsgs++
 			t.Turns = append(t.Turns, Turn{Role: "user", Text: text})
 		case "assistant":
+			if m, _ := message["model"].(string); m != "" && m != "<synthetic>" {
+				t.Model = m
+			}
 			text, tools := assistantContent(content, files)
 			if strings.TrimSpace(text) == "" && len(tools) == 0 {
 				continue
@@ -177,6 +233,12 @@ func assistantContent(content any, filesTouched map[string]bool) (string, []Tool
 // Markdown writes a clean markdown transcript to w.
 func Markdown(w io.Writer, t *Transcript, withTools bool) {
 	fmt.Fprintf(w, "# session %s\n\n", t.SessionID)
+	if t.Provider != "" {
+		fmt.Fprintf(w, "- provider: %s\n", t.Provider)
+	}
+	if t.Model != "" {
+		fmt.Fprintf(w, "- model: `%s`\n", t.Model)
+	}
 	if t.Cwd != "" {
 		fmt.Fprintf(w, "- cwd: `%s`\n", t.Cwd)
 	}
@@ -217,11 +279,17 @@ func Markdown(w io.Writer, t *Transcript, withTools bool) {
 			fmt.Fprintln(w)
 			for _, tu := range turn.ToolUses {
 				fmt.Fprintf(w, "- **%s**", tu.Name)
-				if tu.Name == "Bash" {
-					if cmd, _ := tu.Input["command"].(string); cmd != "" {
+				if tu.Name == "Bash" || tu.Name == "run_command" {
+					cmd, _ := tu.Input["command"].(string)
+					if cmd == "" {
+						cmd, _ = tu.Input["CommandLine"].(string)
+					}
+					if cmd != "" {
 						fmt.Fprintf(w, ": `%s`", oneLine(cmd, 120))
 					}
 				} else if fp, _ := tu.Input["file_path"].(string); fp != "" {
+					fmt.Fprintf(w, ": `%s`", fp)
+				} else if fp, _ := tu.Input["Path"].(string); fp != "" {
 					fmt.Fprintf(w, ": `%s`", fp)
 				}
 				fmt.Fprintln(w)

@@ -32,15 +32,22 @@ func ExtractUsage(jsonlPath string) ([]Usage, error) {
 	var out []Usage
 	idx := map[string]int{}
 	org := ""
+	sid := SessionIDFromPath(jsonlPath)
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 1024*1024), 16*1024*1024)
 	for sc.Scan() {
 		var rec struct {
-			Type       string `json:"type"`
-			Timestamp  string `json:"timestamp"`
-			RequestID  string `json:"requestId"`
-			UUID       string `json:"uuid"`
-			Attachment struct {
+			Type            string `json:"type"`
+			Timestamp       string `json:"timestamp"`
+			CreatedAt       string `json:"created_at"`
+			StepIndex       int    `json:"step_index"`
+			Model           string `json:"model"`
+			InputTokens     int64  `json:"input_tokens"`
+			CacheReadTokens int64  `json:"cache_read_tokens"`
+			OutputTokens    int64  `json:"output_tokens"`
+			RequestID       string `json:"requestId"`
+			UUID            string `json:"uuid"`
+			Attachment      struct {
 				Type string `json:"type"`
 				Org  string `json:"organizationUuid"`
 			} `json:"attachment"`
@@ -60,6 +67,26 @@ func ExtractUsage(jsonlPath string) ([]Usage, error) {
 			} `json:"message"`
 		}
 		if json.Unmarshal(sc.Bytes(), &rec) != nil {
+			continue
+		}
+		if rec.Type == "PLANNER_RESPONSE" && rec.Model != "" && rec.Model != "<synthetic>" &&
+			(rec.InputTokens > 0 || rec.CacheReadTokens > 0 || rec.OutputTokens > 0) {
+			id := "agy:" + sid + ":" + itoa(rec.StepIndex)
+			row := Usage{
+				MessageID: id,
+				TS:        rec.CreatedAt,
+				Org:       "agy",
+				Model:     rec.Model,
+				Input:     rec.InputTokens,
+				CacheRead: rec.CacheReadTokens,
+				Output:    rec.OutputTokens,
+			}
+			if i, ok := idx[id]; ok {
+				out[i] = row
+			} else {
+				idx[id] = len(out)
+				out = append(out, row)
+			}
 			continue
 		}
 		if rec.Type == "attachment" && rec.Attachment.Type == "credential_org" && rec.Attachment.Org != "" {

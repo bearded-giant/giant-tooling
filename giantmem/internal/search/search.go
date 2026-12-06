@@ -17,6 +17,7 @@ type Params struct {
 	Project      string
 	DirType      string
 	SourceType   string
+	Provider     string
 	Feature      string
 	PathPrefixes []string `json:",omitempty"`
 	Latest       bool
@@ -43,6 +44,8 @@ type Hit struct {
 	SessionID  string  `json:"session_id,omitempty"`
 	Cwd        string  `json:"cwd,omitempty"`
 	Topic      string  `json:"topic,omitempty"`
+	Provider   string  `json:"provider,omitempty"`
+	Model      string  `json:"model,omitempty"`
 	Snippet    string  `json:"snippet,omitempty"`
 }
 
@@ -114,6 +117,10 @@ func QueryArchive(d *sql.DB, p Params) ([]Hit, error) {
 		conds = append(conds, "d.source_type = ?")
 		args = append(args, p.SourceType)
 	}
+	if p.Provider != "" {
+		conds = append(conds, "COALESCE(d.provider,'claude') = ?")
+		args = append(args, p.Provider)
+	}
 	if p.Latest {
 		conds = append(conds, "d.is_latest = 1")
 	}
@@ -141,6 +148,7 @@ func QueryArchive(d *sql.DB, p Params) ([]Hit, error) {
         SELECT bm25(documents_fts), d.project, d.timestamp, COALESCE(d.dir_type,''),
                d.filepath, d.filename, d.is_latest, d.source_type,
                COALESCE(d.session_id,''), COALESCE(d.cwd,''), COALESCE(d.topic,''),
+               COALESCE(d.provider,'claude'), COALESCE(d.model,''),
                %s
           FROM documents_fts
           JOIN documents d ON d.id = documents_fts.rowid
@@ -158,7 +166,7 @@ func QueryArchive(d *sql.DB, p Params) ([]Hit, error) {
 		var h Hit
 		var isLatest int
 		if err := rows.Scan(&h.Score, &h.Project, &h.Timestamp, &h.DirType, &h.Filepath,
-			&h.Filename, &isLatest, &h.SourceType, &h.SessionID, &h.Cwd, &h.Topic, &h.Snippet); err != nil {
+			&h.Filename, &isLatest, &h.SourceType, &h.SessionID, &h.Cwd, &h.Topic, &h.Provider, &h.Model, &h.Snippet); err != nil {
 			return nil, err
 		}
 		h.Source = "archive"

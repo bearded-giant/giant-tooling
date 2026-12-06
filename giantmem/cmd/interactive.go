@@ -359,8 +359,8 @@ func (u *ui) search() error {
 func (u *ui) sessions() error {
 	var r struct {
 		Sessions []struct {
-			Project, Topic, Timestamp, Cwd string
-			SessionID                      string `json:"session_id"`
+			Project, Topic, Timestamp, Cwd, Provider string
+			SessionID                                string `json:"session_id"`
 		}
 	}
 	if err := u.callJSON("list_sessions", map[string]any{"limit": 60}, &r); err != nil {
@@ -368,11 +368,11 @@ func (u *ui) sessions() error {
 	}
 	labels := make([]string, len(r.Sessions))
 	for i, s := range r.Sessions {
-		labels[i] = fmt.Sprintf("%s  %-30s %-10s %s", fmtStamp(s.Timestamp), clip(s.Project, 30), s.Topic, s.SessionID[:8])
+		labels[i] = fmt.Sprintf("%s  [%-6s] %-28s %-10s %s", fmtStamp(s.Timestamp), normalizeProvider(s.Provider), clip(s.Project, 28), s.Topic, s.SessionID[:min(8, len(s.SessionID))])
 	}
 	return u.pick("Recent sessions", labels, func(i int) error {
 		s := r.Sessions[i]
-		return u.menu(s.SessionID[:8]+" "+s.Project, []choice{
+		return u.menu(s.SessionID[:min(8, len(s.SessionID))]+" "+s.Project, []choice{
 			{"Summary and last report", func() error { return u.sessionSummary(s.SessionID) }},
 			{"Files in its bundle", func() error { return u.bundle(s.SessionID) }},
 			{"Tool calls", func() error { return u.toolCalls(s.SessionID) }},
@@ -382,15 +382,20 @@ func (u *ui) sessions() error {
 
 func (u *ui) sessionSummary(id string) error {
 	var s struct {
-		Project, Cwd, Topic, Timestamp string
-		SessionID                      string `json:"session_id"`
-		LastReport                     string `json:"last_report"`
+		Project, Cwd, Topic, Timestamp, Provider, Model string
+		SessionID                                       string `json:"session_id"`
+		LastReport                                      string `json:"last_report"`
 	}
 	if err := u.callJSON("get_session_summary", map[string]any{"id_prefix": id}, &s); err != nil {
 		return err
 	}
-	page(fmt.Sprintf("session  %s\nproject  %s\ntopic    %s\nwhen     %s\nresume   cd %s && claude --resume %s\n\n%s\n",
-		s.SessionID, s.Project, s.Topic, fmtStamp(s.Timestamp), s.Cwd, s.SessionID, s.LastReport))
+	modelLine := ""
+	if s.Model != "" {
+		modelLine = fmt.Sprintf("model    %s\n", s.Model)
+	}
+	page(fmt.Sprintf("session  %s\nprovider %s\n%sproject  %s\ntopic    %s\nwhen     %s\nresume   %s\n\n%s\n",
+		s.SessionID, normalizeProvider(s.Provider), modelLine, s.Project, s.Topic, fmtStamp(s.Timestamp),
+		resumeCommand(s.Provider, s.Cwd, s.SessionID), s.LastReport))
 	return nil
 }
 
@@ -448,6 +453,7 @@ func (u *ui) toolCalls(sessionID string) error {
 
 type mrSession struct {
 	SessionID string `json:"session_id"`
+	Provider  string `json:"provider"`
 	Role      string `json:"role"`
 	Resume    string `json:"resume"`
 }
@@ -489,7 +495,7 @@ func (u *ui) mrs() error {
 		fmt.Fprintf(&b, "%s  %s\n%s\nbranch  %s\nstate   %s\n\n", m.Label, m.Status.Title, m.URL, m.Status.Branch, m.Status.State)
 		for _, s := range append([]mrSession{m.Opener}, m.Sessions...) {
 			if s.SessionID != "" {
-				fmt.Fprintf(&b, "%-8s %s\n         %s\n", s.Role, s.SessionID, s.Resume)
+				fmt.Fprintf(&b, "%-8s [%s] %s\n         %s\n", s.Role, normalizeProvider(s.Provider), s.SessionID, s.Resume)
 			}
 		}
 		page(b.String())

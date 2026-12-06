@@ -19,6 +19,7 @@ import (
 
 type Session struct {
 	SessionID string `json:"session_id"`
+	Provider  string `json:"provider,omitempty"`
 	Role      string `json:"role"`
 	TS        string `json:"ts"`
 	Cwd       string `json:"cwd,omitempty"`    // where the session was launched; resume needs it
@@ -122,7 +123,8 @@ func Find(db *sql.DB, f Filter) ([]MR, error) {
 		}
 	}
 	rows, err := db.Query(`
-        SELECT l.target, COALESCE(l.label,''), l.session_id, COALESCE(l.role,'touched'), COALESCE(l.ts,''),
+        SELECT l.target, COALESCE(l.label,''), l.session_id, COALESCE(d.provider,'claude'),
+               COALESCE(l.role,'touched'), COALESCE(l.ts,''),
                COALESCE(d.cwd, l.cwd, ''), COALESCE(l.cwd, ''), COALESCE(d.project,'')
           FROM session_links l
           LEFT JOIN documents d ON d.session_id = l.session_id AND d.source_type = 'session'
@@ -137,7 +139,7 @@ func Find(db *sql.DB, f Filter) ([]MR, error) {
 	for rows.Next() {
 		var u, label string
 		var s Session
-		if err := rows.Scan(&u, &label, &s.SessionID, &s.Role, &s.TS, &s.Cwd, &s.RanIn, &s.Project); err != nil {
+		if err := rows.Scan(&u, &label, &s.SessionID, &s.Provider, &s.Role, &s.TS, &s.Cwd, &s.RanIn, &s.Project); err != nil {
 			return nil, err
 		}
 		if s.RanIn == s.Cwd {
@@ -153,7 +155,11 @@ func Find(db *sql.DB, f Filter) ([]MR, error) {
 			order = append(order, u)
 		}
 		if s.Cwd != "" {
-			s.Resume = fmt.Sprintf("cd %s && claude --resume %s", s.Cwd, s.SessionID)
+			cliBin := "claude"
+			if s.Provider == "agy" {
+				cliBin = "agy"
+			}
+			s.Resume = fmt.Sprintf("cd %s && %s --resume %s", s.Cwd, cliBin, s.SessionID)
 		}
 		m.Sessions = append(m.Sessions, s)
 	}

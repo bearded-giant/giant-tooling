@@ -24,12 +24,15 @@ import (
 // ----- list_sessions ---------------------------------------------------------
 
 type listSessionsArgs struct {
-	Project string  `json:"project"`
-	Limit   float64 `json:"limit"`
+	Project  string  `json:"project"`
+	Provider string  `json:"provider"`
+	Limit    float64 `json:"limit"`
 }
 
 type sessionRow struct {
 	SessionID string `json:"session_id"`
+	Provider  string `json:"provider,omitempty"`
+	Model     string `json:"model,omitempty"`
 	Project   string `json:"project"`
 	Cwd       string `json:"cwd,omitempty"`
 	Topic     string `json:"topic,omitempty"`
@@ -48,7 +51,8 @@ func listSessionsHandler(ctx context.Context, _ mcp.CallToolRequest, args listSe
 	}
 	defer d.Close()
 
-	q := `SELECT COALESCE(session_id,''), project, COALESCE(cwd,''),
+	q := `SELECT COALESCE(session_id,''), COALESCE(provider,'claude'), COALESCE(model,''),
+                 project, COALESCE(cwd,''),
                  COALESCE(topic,''), timestamp, filepath
             FROM documents
            WHERE source_type = 'session'`
@@ -56,6 +60,10 @@ func listSessionsHandler(ctx context.Context, _ mcp.CallToolRequest, args listSe
 	if args.Project != "" {
 		q += " AND project LIKE ?"
 		qargs = append(qargs, "%"+args.Project+"%")
+	}
+	if args.Provider != "" {
+		q += " AND COALESCE(provider,'claude') = ?"
+		qargs = append(qargs, normalizeProvider(args.Provider))
 	}
 	q += " ORDER BY timestamp DESC LIMIT ?"
 	qargs = append(qargs, limit)
@@ -68,7 +76,7 @@ func listSessionsHandler(ctx context.Context, _ mcp.CallToolRequest, args listSe
 	var out []sessionRow
 	for rows.Next() {
 		var r sessionRow
-		if err := rows.Scan(&r.SessionID, &r.Project, &r.Cwd, &r.Topic, &r.Timestamp, &r.Filepath); err != nil {
+		if err := rows.Scan(&r.SessionID, &r.Provider, &r.Model, &r.Project, &r.Cwd, &r.Topic, &r.Timestamp, &r.Filepath); err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 		out = append(out, r)
@@ -84,6 +92,8 @@ type getSessionSummaryArgs struct {
 
 type sessionSummary struct {
 	SessionID   string `json:"session_id"`
+	Provider    string `json:"provider,omitempty"`
+	Model       string `json:"model,omitempty"`
 	Project     string `json:"project"`
 	Cwd         string `json:"cwd,omitempty"`
 	Topic       string `json:"topic,omitempty"`
@@ -105,7 +115,8 @@ func getSessionSummaryHandler(ctx context.Context, _ mcp.CallToolRequest, args g
 	}
 	defer d.Close()
 
-	q := `SELECT COALESCE(session_id,''), project, COALESCE(cwd,''),
+	q := `SELECT COALESCE(session_id,''), COALESCE(provider,'claude'), COALESCE(model,''),
+                 project, COALESCE(cwd,''),
                  COALESCE(topic,''), timestamp, filepath, indexed_at
             FROM documents
            WHERE source_type = 'session'
@@ -120,7 +131,7 @@ func getSessionSummaryHandler(ctx context.Context, _ mcp.CallToolRequest, args g
 	var matches []sessionSummary
 	for rows.Next() {
 		var r sessionSummary
-		if err := rows.Scan(&r.SessionID, &r.Project, &r.Cwd, &r.Topic, &r.Timestamp, &r.Filepath, &r.IndexedAt); err != nil {
+		if err := rows.Scan(&r.SessionID, &r.Provider, &r.Model, &r.Project, &r.Cwd, &r.Topic, &r.Timestamp, &r.Filepath, &r.IndexedAt); err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 		matches = append(matches, r)

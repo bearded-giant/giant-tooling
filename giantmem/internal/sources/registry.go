@@ -130,15 +130,19 @@ func Upsert(db *sql.DB, d Doc) error {
 			return err
 		}
 	}
+	provider := d.Provider
+	if provider == "" {
+		provider = "claude"
+	}
 	res, err := db.Exec(
 		`INSERT INTO documents
             (project, timestamp, source_type, dir_type, filepath, filename,
-             is_latest, session_id, topic, indexed_at, cwd, canonical_project)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?, ?)`,
+             is_latest, session_id, topic, indexed_at, cwd, canonical_project, provider, model)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, ?)`,
 		d.Project, d.Timestamp, d.SourceType, nilIfEmpty(d.DirType),
 		d.Filepath, filepath.Base(d.Filepath), isLatest,
 		nilIfEmpty(d.SessionID), nilIfEmpty(d.Topic),
-		nilIfEmpty(d.Cwd), canonical,
+		nilIfEmpty(d.Cwd), canonical, provider, nilIfEmpty(d.Model),
 	)
 	if err != nil {
 		return err

@@ -62,14 +62,15 @@ type primePayload struct {
 }
 
 type primeMR struct {
-	Label  string `json:"label"`
-	URL    string `json:"url"`
-	State  string `json:"state"`
-	Level  string `json:"level,omitempty"`
-	Title  string `json:"title,omitempty"`
-	Opener string `json:"opener"`
-	Role   string `json:"role"`
-	Cached bool   `json:"cached,omitempty"`
+	Label    string `json:"label"`
+	URL      string `json:"url"`
+	State    string `json:"state"`
+	Level    string `json:"level,omitempty"`
+	Title    string `json:"title,omitempty"`
+	Opener   string `json:"opener"`
+	Provider string `json:"provider,omitempty"`
+	Role     string `json:"role"`
+	Cached   bool   `json:"cached,omitempty"`
 }
 
 type primeDoc struct {
@@ -81,6 +82,8 @@ type primeDoc struct {
 
 type primeSess struct {
 	SessionID string `json:"session_id"`
+	Provider  string `json:"provider,omitempty"`
+	Model     string `json:"model,omitempty"`
 	Topic     string `json:"topic,omitempty"`
 	Cwd       string `json:"cwd,omitempty"`
 	Timestamp string `json:"timestamp"`
@@ -120,8 +123,8 @@ func buildPrime(cwd string) (*primePayload, error) {
 	if arc, err := db.Open(archiveDBPath()); err == nil {
 		defer arc.Close()
 		rows, err := arc.Query(
-			`SELECT COALESCE(session_id,''), COALESCE(topic,''),
-                    COALESCE(cwd,''), timestamp
+			`SELECT COALESCE(session_id,''), COALESCE(provider,'claude'), COALESCE(model,''),
+                    COALESCE(topic,''), COALESCE(cwd,''), timestamp
                FROM documents
               WHERE source_type = 'session'
                 AND (project LIKE ? OR cwd LIKE ?)
@@ -131,7 +134,7 @@ func buildPrime(cwd string) (*primePayload, error) {
 		if err == nil {
 			for rows.Next() {
 				var s primeSess
-				if err := rows.Scan(&s.SessionID, &s.Topic, &s.Cwd, &s.Timestamp); err == nil {
+				if err := rows.Scan(&s.SessionID, &s.Provider, &s.Model, &s.Topic, &s.Cwd, &s.Timestamp); err == nil {
 					p.RecentSessions = append(p.RecentSessions, s)
 				}
 			}
@@ -179,7 +182,7 @@ func primeOpenMRs(arc *sql.DB, project string) []primeMR {
 		if m.Status.Terminal() || len(out) == primeMRsN {
 			continue
 		}
-		pm := primeMR{Label: m.Label, URL: m.URL, State: m.Status.Show(), Opener: m.Opener.SessionID[:min(8, len(m.Opener.SessionID))], Role: m.Opener.Role}
+		pm := primeMR{Label: m.Label, URL: m.URL, State: m.Status.Show(), Opener: m.Opener.SessionID[:min(8, len(m.Opener.SessionID))], Provider: normalizeProvider(m.Opener.Provider), Role: m.Opener.Role}
 		if m.Status != nil {
 			pm.Level, pm.Title, pm.Cached = m.Status.Level, m.Status.Title, m.Status.Cached || m.Status.Error != ""
 		}
@@ -217,16 +220,21 @@ func printPrimeText(p *primePayload) {
 			fmt.Printf("  %s  %s\n", d.DirType, d.Path)
 		}
 	}
+	color := colorEnabled(os.Stdout)
 	if len(p.RecentSessions) > 0 {
 		fmt.Println("\nrecent sessions:")
 		for _, s := range p.RecentSessions {
-			fmt.Printf("  %s  %s  %s\n", s.SessionID[:8], s.Topic, s.Timestamp)
+			sid := s.SessionID
+			if len(sid) > 8 {
+				sid = sid[:8]
+			}
+			fmt.Printf("  %s %s  %s  %s\n", providerTag(s.Provider, color), sid, s.Topic, s.Timestamp)
 		}
 	}
 	if len(p.OpenMRs) > 0 {
 		fmt.Println("\nopen MRs from this project's sessions:")
 		for _, m := range p.OpenMRs {
-			fmt.Printf("  %s  %s  %s  %s\n", m.Label, m.State, m.Opener, m.URL)
+			fmt.Printf("  %s  %s  %s %s  %s\n", m.Label, m.State, providerTag(m.Provider, color), m.Opener, m.URL)
 		}
 	}
 	if len(p.HistoryTail) > 0 {

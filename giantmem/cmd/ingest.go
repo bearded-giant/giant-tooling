@@ -25,13 +25,15 @@ var (
 
 var ingestCmd = &cobra.Command{
 	Use:   "ingest",
-	Short: "Re-index Claude session JSONLs into archives.db (workspace pass is legacy)",
-	Long: `Primarily ingests Claude session JSONLs from ~/.claude/projects/ into
+	Short: "Re-index Claude and Antigravity session JSONLs into archives.db (workspace pass is legacy)",
+	Long: `Primarily ingests Claude session JSONLs from ~/.claude/projects/ and
+Antigravity session JSONLs from ~/.gemini/antigravity-cli/brain/ into
 archives.db. A launchd agent (giantmem/launchd/...session-sweep.plist) runs
 this every 5 min by default.
 
 Sources are configured at ~/.config/giantmem/sources.toml. The default
-builtins are 'workspace-md', 'claude-jsonl', 'domain-json', and 'memory-md'.
+builtins are 'workspace-md', 'claude-jsonl', 'agy-jsonl', 'domain-json',
+'memory-md', and 'session-bundle'.
 workspace-md/domain-json are LEGACY — live.db is now the authoritative
 store for .giantmem/ content (see 'giantmem index backfill'). Run them only
 to populate archives.db.documents source_type='workspace' for back-compat
@@ -65,7 +67,7 @@ durable in archives.db (the SessionStart hook runs it detached).
 
 		filter := ingestSourceFilter
 		if ingestSessionsOnly {
-			filter = append(filter, "claude-jsonl", "session-bundle")
+			filter = append(filter, "claude-jsonl", "agy-jsonl", "session-bundle")
 		}
 		if ingestWorkspacesOnly {
 			filter = append(filter, "workspace-md", "domain-json")
@@ -74,6 +76,7 @@ durable in archives.db (the SessionStart hook runs it detached).
 		opts := sources.EmitOptions{
 			ArchiveBase:    archiveBasePath(),
 			ClaudeProjects: filepath.Join(home, ".claude", "projects"),
+			AgyDir:         filepath.Join(home, ".gemini", "antigravity-cli"),
 			Project:        ingestProject,
 			Force:          ingestForce,
 			DB:             d,
@@ -192,7 +195,7 @@ func printIngestStats(perSource map[string]sources.Stats) {
 
 func init() {
 	ingestCmd.Flags().StringVarP(&ingestProject, "project", "p", "", "ingest only this project")
-	ingestCmd.Flags().BoolVar(&ingestSessionsOnly, "sessions-only", false, "only index Claude session transcripts and session bundles (alias for --source claude-jsonl,session-bundle)")
+	ingestCmd.Flags().BoolVar(&ingestSessionsOnly, "sessions-only", false, "only index Claude + Antigravity session transcripts and session bundles (alias for --source claude-jsonl,agy-jsonl,session-bundle)")
 	ingestCmd.Flags().BoolVar(&ingestWorkspacesOnly, "workspaces-only", false, "only index workspace archives (alias for --source workspace-md,domain-json)")
 	ingestCmd.Flags().BoolVar(&ingestForce, "force", false, "force full re-index (ignore mtime)")
 	ingestCmd.Flags().StringSliceVarP(&ingestSourceFilter, "source", "s", nil, "comma-separated source names to run (default: all enabled)")

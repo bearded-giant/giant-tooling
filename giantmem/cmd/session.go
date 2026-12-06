@@ -25,20 +25,23 @@ import (
 
 var sessionCmd = &cobra.Command{
 	Use:   "session",
-	Short: "List, search, and resume Claude Code sessions",
+	Short: "List, search, and resume Claude Code and Antigravity sessions",
 }
 
 var (
-	sessListProject string
-	sessListLimit   int
-	sessListSince   string
-	sessListUntil   string
-	sessFindLimit   int
-	sessJSON        bool
+	sessListProject  string
+	sessListProvider string
+	sessListLimit    int
+	sessListSince    string
+	sessListUntil    string
+	sessFindLimit    int
+	sessJSON         bool
 )
 
 type sessRow struct {
 	ID        string `json:"id"`
+	Provider  string `json:"provider,omitempty"`
+	Model     string `json:"model,omitempty"`
 	JSONLPath string `json:"jsonl_path"`
 	Project   string `json:"project"`
 	Cwd       string `json:"cwd,omitempty"`
@@ -68,6 +71,10 @@ var sessListCmd = &cobra.Command{
 			conds = append(conds, "project LIKE ?")
 			qargs = append(qargs, "%"+sessListProject+"%")
 		}
+		if sessListProvider != "" {
+			conds = append(conds, "COALESCE(provider,'claude') = ?")
+			qargs = append(qargs, normalizeProvider(sessListProvider))
+		}
 		if sessListSince != "" {
 			t, err := search.ParseSince(sessListSince)
 			if err != nil {
@@ -85,7 +92,8 @@ var sessListCmd = &cobra.Command{
 			qargs = append(qargs, t.Format("20060102_150405"))
 		}
 		q := fmt.Sprintf(`
-            SELECT COALESCE(session_id,''), filepath, project, COALESCE(cwd,''),
+            SELECT COALESCE(session_id,''), COALESCE(provider,'claude'), COALESCE(model,''),
+                   filepath, project, COALESCE(cwd,''),
                    COALESCE(topic,''), timestamp
               FROM documents
              WHERE %s
@@ -101,7 +109,7 @@ var sessListCmd = &cobra.Command{
 		var hits []sessRow
 		for rows.Next() {
 			var r sessRow
-			if err := rows.Scan(&r.ID, &r.JSONLPath, &r.Project, &r.Cwd, &r.Topic, &r.Timestamp); err != nil {
+			if err := rows.Scan(&r.ID, &r.Provider, &r.Model, &r.JSONLPath, &r.Project, &r.Cwd, &r.Topic, &r.Timestamp); err != nil {
 				return err
 			}
 			hits = append(hits, r)
@@ -130,16 +138,22 @@ var sessFindCmd = &cobra.Command{
 			return err
 		}
 
-		q := `
-            SELECT bm25(documents_fts), COALESCE(d.session_id,''), d.filepath, d.project,
-                   COALESCE(d.cwd,''), COALESCE(d.topic,''), d.timestamp
+		conds := []string{"documents_fts MATCH ?", "d.source_type = 'session'"}
+		qargs := []any{query}
+		if sessListProvider != "" {
+			conds = append(conds, "COALESCE(d.provider,'claude') = ?")
+			qargs = append(qargs, normalizeProvider(sessListProvider))
+		}
+		q := fmt.Sprintf(`
+            SELECT bm25(documents_fts), COALESCE(d.session_id,''), COALESCE(d.provider,'claude'), COALESCE(d.model,''),
+                   d.filepath, d.project, COALESCE(d.cwd,''), COALESCE(d.topic,''), d.timestamp
               FROM documents_fts
               JOIN documents d ON d.id = documents_fts.rowid
-             WHERE documents_fts MATCH ?
-               AND d.source_type = 'session'
+             WHERE %s
              ORDER BY bm25(documents_fts)
-             LIMIT ?`
-		rows, err := a.Query(q, query, sessFindLimit)
+             LIMIT ?`, strings.Join(conds, " AND "))
+		qargs = append(qargs, sessFindLimit)
+		rows, err := a.Query(q, qargs...)
 		if err != nil {
 			return err
 		}
@@ -149,7 +163,7 @@ var sessFindCmd = &cobra.Command{
 		for rows.Next() {
 			var r sessRow
 			var score float64
-			if err := rows.Scan(&score, &r.ID, &r.JSONLPath, &r.Project, &r.Cwd, &r.Topic, &r.Timestamp); err != nil {
+			if err := rows.Scan(&score, &r.ID, &r.Provider, &r.Model, &r.JSONLPath, &r.Project, &r.Cwd, &r.Topic, &r.Timestamp); err != nil {
 				return err
 			}
 			hits = append(hits, r)
@@ -179,7 +193,12 @@ var sessShowCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		color := colorEnabled(os.Stdout)
 		fmt.Printf("id        %s\n", r.ID)
+		fmt.Printf("provider  %s\n", providerBadge(r.Provider, color))
+		if r.Model != "" {
+			fmt.Printf("model     %s\n", r.Model)
+		}
 		fmt.Printf("project   %s\n", r.Project)
 		fmt.Printf("cwd       %s\n", r.Cwd)
 		fmt.Printf("topic     %s\n", r.Topic)
@@ -235,7 +254,7 @@ var sessSetTopicCmd = &cobra.Command{
 
 var sessResumeCmd = &cobra.Command{
 	Use:   "resume <id-prefix>",
-	Short: "Resume a session: cd to its cwd, exec `claude --resume <uuid>`",
+	Short: "Resume a session: cd to its cwd, exec `claude --resume` or `agy --resume`",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		a, err := db.Open(archiveDBPath())
@@ -265,12 +284,16 @@ var sessResumeCmd = &cobra.Command{
 				return fmt.Errorf("chdir %s: %w", target, err)
 			}
 		}
-		bin, err := exec.LookPath("claude")
-		if err != nil {
-			return fmt.Errorf("claude not in PATH")
+		cliName := "claude"
+		if normalizeProvider(r.Provider) == "agy" {
+			cliName = "agy"
 		}
-		fmt.Fprintf(os.Stderr, "resuming %s in %s\n", r.ID, r.Cwd)
-		return syscall.Exec(bin, []string{"claude", "--resume", r.ID}, os.Environ())
+		bin, err := exec.LookPath(cliName)
+		if err != nil {
+			return fmt.Errorf("%s not in PATH", cliName)
+		}
+		fmt.Fprintf(os.Stderr, "resuming [%s] %s in %s\n", normalizeProvider(r.Provider), r.ID, r.Cwd)
+		return syscall.Exec(bin, []string{cliName, "--resume", r.ID}, os.Environ())
 	},
 }
 
@@ -311,7 +334,8 @@ func dirExists(p string) bool {
 
 func lookupSession(a *sql.DB, prefix string) (sessRow, error) {
 	q := `
-        SELECT COALESCE(session_id,''), filepath, project, COALESCE(cwd,''),
+        SELECT COALESCE(session_id,''), COALESCE(provider,'claude'), COALESCE(model,''),
+               filepath, project, COALESCE(cwd,''),
                COALESCE(topic,''), timestamp
           FROM documents
          WHERE source_type = 'session'
@@ -326,7 +350,7 @@ func lookupSession(a *sql.DB, prefix string) (sessRow, error) {
 	var matches []sessRow
 	for rows.Next() {
 		var r sessRow
-		if err := rows.Scan(&r.ID, &r.JSONLPath, &r.Project, &r.Cwd, &r.Topic, &r.Timestamp); err != nil {
+		if err := rows.Scan(&r.ID, &r.Provider, &r.Model, &r.JSONLPath, &r.Project, &r.Cwd, &r.Topic, &r.Timestamp); err != nil {
 			return sessRow{}, err
 		}
 		matches = append(matches, r)
@@ -337,7 +361,7 @@ func lookupSession(a *sql.DB, prefix string) (sessRow, error) {
 	if len(matches) > 1 {
 		fmt.Fprintln(os.Stderr, "multiple matches:")
 		for _, m := range matches {
-			fmt.Fprintf(os.Stderr, "  %s  %s  %s\n", m.ID, m.Project, m.Timestamp)
+			fmt.Fprintf(os.Stderr, "  %s  %s  %s  %s\n", m.ID, normalizeProvider(m.Provider), m.Project, m.Timestamp)
 		}
 		return sessRow{}, fmt.Errorf("ambiguous prefix %q (%d matches); use a longer prefix", prefix, len(matches))
 	}
@@ -345,8 +369,8 @@ func lookupSession(a *sql.DB, prefix string) (sessRow, error) {
 }
 
 func printSessions(hits []sessRow) {
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tPROJECT\tCWD\tTOPIC\tTIMESTAMP")
+	headers := []string{"ID", "PROVIDER", "PROJECT", "CWD", "TOPIC", "TIMESTAMP"}
+	rows := make([][]string, 0, len(hits))
 	for _, h := range hits {
 		id := h.ID
 		if len(id) > 8 {
@@ -356,9 +380,9 @@ func printSessions(hits []sessRow) {
 		if len(cwd) > 50 {
 			cwd = "..." + cwd[len(cwd)-47:]
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", id, h.Project, cwd, h.Topic, h.Timestamp)
+		rows = append(rows, []string{id, normalizeProvider(h.Provider), h.Project, cwd, h.Topic, h.Timestamp})
 	}
-	w.Flush()
+	_ = writeAlignedTable(os.Stdout, headers, rows, 1)
 }
 
 var (
@@ -510,6 +534,7 @@ type sessionDiffReport struct {
 
 type diffSide struct {
 	ID       string   `json:"id"`
+	Provider string   `json:"provider,omitempty"`
 	Topic    string   `json:"topic"`
 	Project  string   `json:"project"`
 	UserMsgs int      `json:"user_msgs"`
@@ -554,12 +579,12 @@ func buildSessionDiff(ra, rb sessRow, ta, tb *sessionsExport.Transcript) session
 	}
 	return sessionDiffReport{
 		A: diffSide{
-			ID: ra.ID, Topic: ra.Topic, Project: ra.Project,
+			ID: ra.ID, Provider: normalizeProvider(ra.Provider), Topic: ra.Topic, Project: ra.Project,
 			UserMsgs: ta.UserMsgs, AsstMsgs: ta.AssistantMsgs, Bash: ta.BashCount,
 			Files: ta.FilesTouched, Duration: dur(ta),
 		},
 		B: diffSide{
-			ID: rb.ID, Topic: rb.Topic, Project: rb.Project,
+			ID: rb.ID, Provider: normalizeProvider(rb.Provider), Topic: rb.Topic, Project: rb.Project,
 			UserMsgs: tb.UserMsgs, AsstMsgs: tb.AssistantMsgs, Bash: tb.BashCount,
 			Files: tb.FilesTouched, Duration: dur(tb),
 		},
@@ -569,11 +594,12 @@ func buildSessionDiff(ra, rb sessRow, ta, tb *sessionsExport.Transcript) session
 }
 
 func printSessionDiff(r sessionDiffReport) {
-	fmt.Printf("== A: %s ==\n", r.A.ID)
+	color := colorEnabled(os.Stdout)
+	fmt.Printf("== A: %s %s ==\n", providerTag(r.A.Provider, color), r.A.ID)
 	fmt.Printf("  project: %s    topic: %s    duration: %s\n", r.A.Project, r.A.Topic, r.A.Duration)
 	fmt.Printf("  msgs: %d user / %d asst    bash: %d    files: %d\n",
 		r.A.UserMsgs, r.A.AsstMsgs, r.A.Bash, len(r.A.Files))
-	fmt.Printf("== B: %s ==\n", r.B.ID)
+	fmt.Printf("== B: %s %s ==\n", providerTag(r.B.Provider, color), r.B.ID)
 	fmt.Printf("  project: %s    topic: %s    duration: %s\n", r.B.Project, r.B.Topic, r.B.Duration)
 	fmt.Printf("  msgs: %d user / %d asst    bash: %d    files: %d\n",
 		r.B.UserMsgs, r.B.AsstMsgs, r.B.Bash, len(r.B.Files))
@@ -816,11 +842,13 @@ func dirSizeBytes(dir string) int64 {
 
 func init() {
 	sessListCmd.Flags().StringVarP(&sessListProject, "project", "p", "", "filter by project (LIKE)")
+	sessListCmd.Flags().StringVar(&sessListProvider, "provider", "", "filter by provider (claude|agy)")
 	sessListCmd.Flags().IntVarP(&sessListLimit, "limit", "n", 20, "max rows")
 	sessListCmd.Flags().StringVar(&sessListSince, "since", "", `only sessions on/after (e.g. "7d", "2026-06-01", RFC3339)`)
 	sessListCmd.Flags().StringVar(&sessListUntil, "until", "", `only sessions on/before (e.g. "1d", "2026-06-30", RFC3339)`)
 	sessListCmd.Flags().BoolVar(&sessJSON, "json", false, "JSON output")
 
+	sessFindCmd.Flags().StringVar(&sessListProvider, "provider", "", "filter by provider (claude|agy)")
 	sessFindCmd.Flags().IntVarP(&sessFindLimit, "limit", "n", 20, "max rows")
 	sessFindCmd.Flags().BoolVar(&sessJSON, "json", false, "JSON output")
 
