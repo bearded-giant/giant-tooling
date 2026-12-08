@@ -98,7 +98,7 @@ The whole point of session search: stop hunting through `~/.claude/projects/**` 
 | `giantmem session report <id-prefix>` | the last end-of-turn report as plain text, i.e. what the terminal showed before you exited (alias `summary`; pipe it to `pbcopy` or `glow`) |
 | `giantmem session report <id-prefix> -n 3` | the last 3 reports, newest first, each under a `── <time> · <prompt>` header (`--all` for every one) |
 | `giantmem session resume <id-prefix>` | chdir to recorded cwd, then `exec claude --resume <uuid>` |
-| `giantmem session tools <id-prefix>` | every tool call the session made, subagents included, in order (`--tool Bash`, `--agent main`, `--errors`, `--links` for a `giantmem://` column) |
+| `giantmem session tools <id-prefix>` | every tool call the session made, subagents included, in order (`--tool Bash`, `--agent main`, `--errors`, `--links` for a `giantmem://` column, `--full` for each call's input and result head) |
 | `giantmem session files <id-prefix>` | the session's archived working files with absolute paths (`--kind script`, `--links`) |
 | `giantmem session links <id-prefix>` | what it produced: claude.ai artifacts, vault notes, handoffs, doit items, MRs |
 | `giantmem session stats --since 7d` | per project: sessions, p50/p95/avg active time, p50 span. Active time sums the gaps between main-thread tool calls, each capped at 15 min, so a session resumed days later counts the work, not the days |
@@ -123,6 +123,7 @@ Claude's scratchpad and background task output live under `/private/tmp`, which 
 | `giantmem tools find "glab mr" --tool Bash -p auth` | narrow by tool (SQL LIKE) and project |
 | `giantmem tools find splunk --tool 'mcp__%' --errors` | only calls that came back as errors |
 | `giantmem tools find "glab mr" --links` | add a `giantmem://tool/...` column that opens each call in the GUI |
+| `giantmem tools find '"expected range"' --tool AskUserQuestion --full` | print each call's full input and result head instead of the table: every option with its description, and the answer picked (`--json` adds `input` and `result_head`; MCP `find_tool_uses` takes `full: true`) |
 | `giantmem tools stats --since 7d --by-server` | rank tool calls by name with share and error rate; MCP tools fold to one row per server |
 | `giantmem tools stats -p remi --agent main` | one project's main-thread mix (`--session <id>` for one session, `--tool 'mcp__%'`, `--json`) |
 | `giantmem usage --since 7d` | tokens and API list-price cost per local day, account, and model with a running total per pair (`--until`, `--account rc-inc`, `--model 'claude-opus%'`, `--json`); `[usage.orgs]` in config.toml labels org uuids, `[usage.prices.<model>]` overrides the built-in and fetched prices; the same numbers are the `usage_daily` view for `query_db` |

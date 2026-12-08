@@ -1,8 +1,11 @@
 package cmd
 
 import (
+	"bytes"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"text/tabwriter"
@@ -36,6 +39,7 @@ var (
 	hubLinks   bool
 	hubStarred bool
 	hubProv    string
+	hubFull    bool
 )
 
 var sessToolsCmd = &cobra.Command{
@@ -48,7 +52,7 @@ var sessToolsCmd = &cobra.Command{
 			return err
 		}
 		defer a.Close()
-		hits, err := hub.QueryToolUses(a, hub.ToolQuery{SessionID: r.ID, Tool: hubTool, Agent: hubAgent, Errors: hubErrors})
+		hits, err := hub.QueryToolUses(a, hub.ToolQuery{SessionID: r.ID, Tool: hubTool, Agent: hubAgent, Errors: hubErrors, WithIO: hubFull})
 		if err != nil {
 			return err
 		}
@@ -152,6 +156,7 @@ var toolsFindCmd = &cobra.Command{
 			Errors:   hubErrors,
 			Starred:  hubStarred,
 			Limit:    hubLimit,
+			WithIO:   hubFull,
 		})
 		if err != nil {
 			return err
@@ -164,7 +169,39 @@ var toolsFindCmd = &cobra.Command{
 	},
 }
 
+func printToolUsesFull(w io.Writer, hits []hub.ToolUse) {
+	for i, h := range hits {
+		if i > 0 {
+			fmt.Fprintln(w)
+		}
+		agent := "main"
+		if h.AgentID != "" {
+			agent = h.AgentID
+		}
+		head := fmt.Sprintf("%s  %s  %s  #%d  %s  %s", h.SessionID, h.Project, agent, h.Seq, h.Tool, h.TS)
+		if h.IsError {
+			head += "  [error]"
+		}
+		if h.Starred {
+			head += "  [*]"
+		}
+		fmt.Fprintln(w, head)
+		fmt.Fprintln(w, h.Link)
+		var pretty bytes.Buffer
+		if json.Indent(&pretty, []byte(h.Input), "  ", "  ") == nil {
+			fmt.Fprintf(w, "input:\n  %s\n", pretty.String())
+		} else {
+			fmt.Fprintf(w, "input:\n  %s\n", h.Input)
+		}
+		fmt.Fprintf(w, "result:\n  %s\n", strings.ReplaceAll(h.ResultHead, "\n", "\n  "))
+	}
+}
+
 func printToolUses(hits []hub.ToolUse, withSession bool) {
+	if hubFull {
+		printToolUsesFull(os.Stdout, hits)
+		return
+	}
 	if withSession {
 		headers := []string{"SESSION", "PROVIDER", "PROJECT", "AGENT", "TOOL", "SUMMARY"}
 		if hubLinks {
@@ -247,6 +284,7 @@ func init() {
 	sessToolsCmd.Flags().BoolVar(&hubErrors, "errors", false, "only calls whose result was an error")
 	sessToolsCmd.Flags().BoolVar(&sessJSON, "json", false, "emit JSON")
 	sessToolsCmd.Flags().BoolVar(&hubLinks, "links", false, "add a giantmem:// link column")
+	sessToolsCmd.Flags().BoolVar(&hubFull, "full", false, "print each call's full input and result head")
 	sessFilesCmd.Flags().StringVar(&hubKind, "kind", "", "only this kind: script, patch, doc, data, log, workflow, transcript")
 	sessFilesCmd.Flags().BoolVar(&sessJSON, "json", false, "emit JSON")
 	sessFilesCmd.Flags().BoolVar(&hubLinks, "links", false, "add a giantmem:// link column")
@@ -259,6 +297,7 @@ func init() {
 	toolsFindCmd.Flags().BoolVar(&sessJSON, "json", false, "emit JSON")
 	toolsFindCmd.Flags().BoolVar(&hubLinks, "links", false, "add a giantmem:// link column")
 	toolsFindCmd.Flags().BoolVar(&hubStarred, "starred", false, "only calls starred in the GUI (query optional)")
+	toolsFindCmd.Flags().BoolVar(&hubFull, "full", false, "print each call's full input and result head")
 	sessionCmd.AddCommand(sessToolsCmd, sessFilesCmd, sessLinksCmd)
 	toolsCmd.AddCommand(toolsFindCmd)
 	rootCmd.AddCommand(toolsCmd)

@@ -137,6 +137,8 @@ func registerExtraTools(s *server.MCPServer) {
 				mcp.WithNumber("limit",
 					mcp.Description("max rows (default 30)"),
 					mcp.Min(1), mcp.Max(500)),
+				mcp.WithBoolean("full",
+					mcp.Description("include each call's full input and result head (e.g. every AskUserQuestion option with its description, and the answer)")),
 			}, readOnly...)...,
 		),
 		mcp.NewTypedToolHandler(findToolUsesHandler),

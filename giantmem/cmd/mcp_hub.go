@@ -15,6 +15,7 @@ type findToolUsesArgs struct {
 	Project    string  `json:"project"`
 	ErrorsOnly bool    `json:"errors_only"`
 	Limit      float64 `json:"limit"`
+	Full       bool    `json:"full"`
 }
 
 func findToolUsesHandler(ctx context.Context, _ mcp.CallToolRequest, args findToolUsesArgs) (*mcp.CallToolResult, error) {
@@ -37,6 +38,7 @@ func findToolUsesHandler(ctx context.Context, _ mcp.CallToolRequest, args findTo
 		Project:   args.Project,
 		Errors:    args.ErrorsOnly,
 		Limit:     limit,
+		WithIO:    args.Full,
 	})
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
