@@ -884,6 +884,16 @@ __wt_gc() {
     local base=$(__wt_config "$prefix" BASE)
     [ -d "$base/.bare" ] || return 0
 
+    # two runs racing (session-start hook + /wrap) each half-see the other's removals
+    local lock="$base/.bare/wt-gc.lock"
+    if ! mkdir "$lock" 2>/dev/null; then
+        if [ -z "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then
+            echo "[$prefix] gc already running"
+            return 0
+        fi
+        touch "$lock"
+    fi
+
     local cwds key val path="" head="" branch=""
     while IFS=' ' read -r key val; do
         case "$key" in
@@ -891,11 +901,14 @@ __wt_gc() {
             HEAD) head="$val" ;;
             branch) branch="${val#refs/heads/}" ;;
             "")
+                # stdin is the porcelain stream; gh/glab must not eat it
                 [ -n "$path" ] && [ -n "$branch" ] &&
-                    __wt_gc_one "$prefix" "$base" "$path" "$head" "$branch" "$dry"
+                    __wt_gc_one "$prefix" "$base" "$path" "$head" "$branch" "$dry" </dev/null
                 path="" ;;
         esac
     done < <(git -C "$base/.bare" worktree list --porcelain; echo)
+    [ "$dry" -eq 1 ] || git -C "$base/.bare" worktree prune
+    rmdir "$lock"
 }
 
 __wt_gc_one() {

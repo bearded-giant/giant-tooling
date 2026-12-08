@@ -23,7 +23,7 @@ workspace_init() { mkdir -p "$1/.giantmem"; }
 __wt_create_feature() { :; }
 giantmem() { :; }
 merged_json=""
-glab() { printf '%s' "$merged_json"; }
+glab() { cat >/dev/null; printf '%s' "$merged_json"; }
 
 add() {
     (if [ -n "${2:-}" ]; then CLAUDECODE=1; fi; tgca "$1" main <<<y >/dev/null 2>&1)
@@ -53,7 +53,12 @@ holder=$!
 sleep 1
 
 cd "$tmp" || exit 1
+mkdir "$tmp/proj/.bare/wt-gc.lock"
+locked=$(tgcgc)
+check "live lock: concurrent run skips" 'grep -q "gc already running" <<<"$locked" && [ -d "$tmp/proj/a" ]'
+touch -t 202001010000 "$tmp/proj/.bare/wt-gc.lock"
 dry=$(tgcgc --dry-run)
+check "stale lock: taken over and released" '[ ! -d "$tmp/proj/.bare/wt-gc.lock" ] && grep -q "would remove" <<<"$dry"'
 check "dry run removes nothing" '[ -d "$tmp/proj/a" ] && [ -d "$tmp/proj/f" ]'
 check "dry run names a, f, agent worktree" 'grep -q "a: would remove (merged)" <<<"$dry" && grep -q "f: would remove (feature complete)" <<<"$dry" && grep -q "g: would remove (merged)" <<<"$dry"'
 
