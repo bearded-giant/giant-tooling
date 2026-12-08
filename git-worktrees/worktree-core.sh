@@ -827,7 +827,7 @@ __wt_remove() {
             echo "Sweeping workspace into live.db..."
             if ! giantmem db index backfill --workspace "$workspace_source"; then
                 echo "ERROR: Sweep failed. Worktree removal cancelled to preserve your work."
-                echo "Hint: fix the sweep error, then re-run, or pass --force to skip the sweep."
+                echo "Hint: fix the sweep error, then re-run."
                 return 1
             fi
         else
