@@ -85,6 +85,11 @@ __wt_setup() {
     local target_dir="$base/$branch"
     local bootstrap_dir="$base/wt-bootstrap"
 
+    # made from a claude code shell: claude's to remove once finished (wt_gc)
+    if [ -n "${CLAUDECODE:-}" ]; then
+        echo "${CLAUDE_CODE_SESSION_ID:-} $(date +%F)" >"$(git -C "$target_dir" rev-parse --absolute-git-dir)/claude-created"
+    fi
+
     # version file (.python-version or .nvmrc)
     local vfile=$(__wt_config "$prefix" VERSION_FILE)
     local vcontent=$(__wt_config "$prefix" VERSION_CONTENT)
@@ -869,6 +874,98 @@ __wt_remove() {
 }
 
 # ---------------------------------------------------------------------------
+# gc: remove claude-made worktrees whose MR/PR merged or whose feature closed
+# ---------------------------------------------------------------------------
+
+__wt_gc() {
+    local prefix="$1"; shift
+    local dry=0
+    case "${1:-}" in -n|--dry-run) dry=1 ;; esac
+    local base=$(__wt_config "$prefix" BASE)
+    [ -d "$base/.bare" ] || return 0
+
+    local cwds key val path="" head="" branch=""
+    while IFS=' ' read -r key val; do
+        case "$key" in
+            worktree) path="$val"; head=""; branch="" ;;
+            HEAD) head="$val" ;;
+            branch) branch="${val#refs/heads/}" ;;
+            "")
+                [ -n "$path" ] && [ -n "$branch" ] &&
+                    __wt_gc_one "$prefix" "$base" "$path" "$head" "$branch" "$dry"
+                path="" ;;
+        esac
+    done < <(git -C "$base/.bare" worktree list --porcelain; echo)
+}
+
+__wt_gc_one() {
+    local prefix="$1" base="$2" path="$3" head="$4" branch="$5" dry="$6"
+    local tag="[$prefix] $branch"
+    case "$branch" in tidelock/*) return 0 ;; esac
+
+    local gitdir
+    gitdir=$(git -C "$path" rev-parse --absolute-git-dir 2>/dev/null) || return 0
+    case "$path" in
+        "$base/.bare/.claude/worktrees/"*|"$base/.claude/worktrees/"*) ;;
+        *) [ -f "$gitdir/claude-created" ] || return 0 ;;
+    esac
+
+    local real c
+    real=$(cd "$path" 2>/dev/null && pwd -P) || return 0
+    # cwds is __wt_gc's local: lsof costs seconds, so it runs once and only when a candidate gets here
+    [ -n "${cwds+x}" ] || cwds=$(lsof -a -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')
+    while IFS= read -r c; do
+        if [ "$c" = "$real" ] || [ "${c#"$real"/}" != "$c" ]; then
+            echo "$tag: keep, in use"
+            return 0
+        fi
+    done <<<"$cwds"
+
+    if [ -n "$(git -C "$path" status --porcelain -- . ':!.giantmem' ':!scratch' 2>/dev/null)" ]; then
+        echo "$tag: keep, uncommitted changes"
+        return 0
+    fi
+
+    local merged=0 shas status=""
+    case "$(git -C "$path" remote get-url origin 2>/dev/null)" in
+        *github.com*) shas=$(cd "$path" && gh pr list --head "$branch" --state merged --json headRefOid -q '.[].headRefOid' 2>/dev/null) ;;
+        *) shas=$(cd "$path" && glab mr list --source-branch "$branch" --merged -F json 2>/dev/null) ;;
+    esac
+    [ -n "$head" ] && case "$shas" in *"$head"*) merged=1 ;; esac
+
+    local meta="$path/.giantmem/features/$branch/meta.json"
+    [ -f "$meta" ] && status=$(sed -n 's/.*"status": *"\([a-z_]*\)".*/\1/p' "$meta" | head -1)
+
+    local reason
+    if [ $merged -eq 1 ]; then
+        reason="merged"
+    else
+        case "$status" in
+            complete|abandoned) reason="feature $status" ;;
+            *) echo "$tag: keep, not merged, feature ${status:-none}"; return 0 ;;
+        esac
+    fi
+
+    if [ "$dry" -eq 1 ]; then
+        echo "$tag: would remove ($reason)"
+        return 0
+    fi
+
+    if [ "$path" = "$base/$branch" ]; then
+        local out
+        out=$( (__wt_remove "$prefix" "$branch" <<<y) 2>&1) || { echo "$tag: remove failed: $(tail -2 <<<"$out")"; return 0; }
+    else
+        if [ -d "$path/.giantmem" ] && command -v giantmem >/dev/null 2>&1; then
+            giantmem db index backfill --workspace "$path/.giantmem" >/dev/null 2>&1 || { echo "$tag: sweep failed, kept"; return 0; }
+        fi
+        git -C "$base/.bare" worktree remove "$path" || { echo "$tag: remove failed"; return 0; }
+    fi
+    # squash merges defeat -d; the tip matched the merged head, so nothing is lost
+    [ $merged -eq 1 ] && git -C "$base/.bare" branch -D "$branch" >/dev/null
+    echo "$tag: removed ($reason)"
+}
+
+# ---------------------------------------------------------------------------
 # rename worktree (directory + branch + upstream)
 # ---------------------------------------------------------------------------
 
@@ -1392,6 +1489,7 @@ wt_register() {
     eval "${p}pr() { __wt_pull_rebase '${p}' \"\$@\"; }"
     eval "${p}a() { __wt_add '${p}' \"\$@\"; }"
     eval "${p}r() { __wt_remove '${p}' \"\$@\"; }"
+    eval "${p}gc() { __wt_gc '${p}' \"\$@\"; }"
     eval "${p}rn() { __wt_rename '${p}' \"\$@\"; }"
     eval "${p}f() { __wt_fetch '${p}'; }"
 
@@ -1457,6 +1555,17 @@ wt_projects() {
         local base=$(__wt_config "$p" BASE)
         local archive=$(__wt_config "$p" ARCHIVE_NAME "$(basename "$base")")
         printf "%-10s %-40s %s\n" "$p" "$base" "$archive"
+    done
+}
+
+# wt_gc [--dry-run] - {prefix}gc across every registered project, each base once
+wt_gc() {
+    local p base seen=" "
+    for p in "${__WT_REGISTERED_PREFIXES[@]}"; do
+        base=$(__wt_config "$p" BASE)
+        case "$seen" in *" $base "*) continue ;; esac
+        seen="$seen$base "
+        __wt_gc "$p" "$@"
     done
 }
 

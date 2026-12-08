@@ -20,6 +20,7 @@ wt_adopt /path/to/existing/repo      # convert an existing clone in place
 {prefix} <branch> --push             # ...and push the new branch to origin
 {prefix}l                            # list worktrees
 {prefix}r <branch>                   # remove (sweeps .giantmem into live.db first, prunes its claude session dirs after)
+{prefix}gc [--dry-run]               # remove Claude-made worktrees that are finished (see below)
 ```
 
 After step 2, `wt_init`, `wt_adopt`, and `wt_projects` exist in every shell. Run `wt_init` once per project. The wizard writes a `wt-{name}.sh` config file beside `worktree-core.sh`. To keep configs in a separate (e.g. private) dir, see [Install](#install) below.
@@ -108,6 +109,7 @@ After `wt_register {prefix}` runs (from a sourced `wt-*.sh`), these functions ex
 | `{prefix}s` | status across worktrees |
 | `{prefix}a <branch> [base] [--push]` | add worktree explicitly (local-only unless `--push`/`-p`) |
 | `{prefix}r <branch>` | remove worktree (sweeps `.giantmem/` into `live.db` first; afterwards ingests session transcripts and deletes the worktree's `~/.claude/projects` dirs with `giantmem session prune-orphans --under`; `WT_KEEP_CLAUDE_SESSIONS=1` skips that, for a machine that only mirrors `~/.claude/projects`) |
+| `{prefix}gc [--dry-run]` | remove Claude-made worktrees that are finished; see [Claude-made worktrees](#claude-made-worktrees) |
 | `{prefix}rn <old> <new>` | rename worktree |
 | `{prefix}p` / `{prefix}pr` | pull / pull --rebase |
 | `{prefix}f` | fetch |
@@ -121,6 +123,12 @@ After `wt_register {prefix}` runs (from a sourced `wt-*.sh`), these functions ex
 Workspace aliases (when `WS_BASE` set in config): `{ws}`, `{ws}sync`, `{ws}complete`.
 
 `wt_projects` lists all registered prefixes with their base dirs and archive names.
+
+### Claude-made worktrees
+
+When a worktree gets created from a Claude Code shell (`CLAUDECODE` is set), setup drops a `claude-created` marker into the worktree's git admin dir (`.bare/worktrees/<name>/`), so it never shows up in the checkout. Worktrees the harness makes under `.claude/worktrees/` count as Claude-made too, except tidelock runs (`tidelock/*` branches), which `tidelock archive` owns.
+
+`{prefix}gc` removes a Claude-made worktree once it's finished: its MR/PR merged with the local tip as the merged head (checked with `gh` for GitHub origins, `glab` otherwise), or its feature (`.giantmem/features/<branch>/meta.json`) is `complete` or `abandoned`. It leaves the worktree alone when it has uncommitted changes outside `.giantmem/`, or when any process has its cwd inside it (a shell, an editor, a live Claude session). Removal goes through `{prefix}r`, so `.giantmem/` gets swept into `live.db` first. A merged branch is deleted after; a branch whose feature closed without a merge stays. Worktrees you make yourself never carry the marker, so gc never touches them. `wt_gc [--dry-run]` runs it for every registered project.
 
 ### Renaming a prefix
 
