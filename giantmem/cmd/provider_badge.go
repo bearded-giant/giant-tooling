@@ -10,8 +10,8 @@ import (
 
 const (
 	ansiReset        = "\x1b[0m"
-	ansiProviderAgy  = "\x1b[38;2;90;169;255m"  // #5aa9ff (matches tmux)
-	ansiProviderClau = "\x1b[38;2;232;131;58m"  // #e8833a (matches tmux)
+	ansiProviderAgy  = "\x1b[38;2;90;169;255m" // #5aa9ff (matches tmux)
+	ansiProviderClau = "\x1b[38;2;232;131;58m" // #e8833a (matches tmux)
 )
 
 func normalizeProvider(p string) string {
