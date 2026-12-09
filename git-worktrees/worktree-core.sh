@@ -70,7 +70,9 @@ __wt_tmux_rename() {
     local prefix="$1" branch="$2"
     [ -n "$TMUX" ] || return 0
     local default="$branch wt"
-    local name
+    local answer name
+    read -rp "rename tmux window? [Y/n]: " answer
+    [[ "$answer" =~ ^[Nn] ]] && return 0
     read -rp "tmux window name [$default]: " name
     tmux rename-window "${name:-$default}"
 }
