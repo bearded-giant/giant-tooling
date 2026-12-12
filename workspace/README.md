@@ -66,6 +66,7 @@ Run these inside Claude Code sessions (defined in the claude-code-config repo):
 │       ├── tasks.md       # task checklist, status derived from checkbox %
 │       ├── facts.md       # branch, base, beta flags, config, test commands
 │       ├── {name}-notes.md
+│       ├── decisions.md   # calls made: asked or decided by Claude (/auto logs every one)
 │       ├── meta.json      # machine-readable metadata
 │       └── specs/{domain}/spec.md   # delta-specs, merged on complete
 ├── specs/

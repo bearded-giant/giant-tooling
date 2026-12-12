@@ -77,7 +77,7 @@ If `.giantmem/` exists, use it for persistent context:
 ├── features/
 │   ├── _index.md             # feature table
 │   ├── features.json         # status cache
-│   └── {name}/               # proposal.md, tasks.md, facts.md, {name}-notes.md, meta.json, specs/
+│   └── {name}/               # proposal.md, tasks.md, facts.md, {name}-notes.md, decisions.md, meta.json, specs/
 ├── specs/
 │   ├── _index.md             # source-of-truth registry
 │   ├── _history.md           # merge log

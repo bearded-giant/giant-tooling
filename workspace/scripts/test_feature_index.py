@@ -111,3 +111,20 @@ def test_next_still_blocks_on_draft_proposal(tmp_path, capsys, monkeypatch):
 
     assert "next ready: proposal" in out
     assert "tasks  (requires proposal done)" in out
+
+
+def test_new_scaffolds_decisions_log(tmp_path, capsys, monkeypatch):
+    import argparse
+    import json
+
+    monkeypatch.setattr(feature, "reindex_and_pin", lambda cwd, name: (None, None))
+    fd = tmp_path / ".giantmem" / "features"
+    fd.mkdir(parents=True)
+    (fd / "features.json").write_text(json.dumps({"busy": {"status": "in_progress"}}))
+
+    feature.cmd_new(argparse.Namespace(name="foo", discovery=None, builds_on=None), str(tmp_path))
+
+    assert json.loads(capsys.readouterr().out)["status"] == "pending"
+    text = (fd / "foo" / "decisions.md").read_text()
+    assert text.startswith("---\ntype: notes\nfeature: foo\n")
+    assert "| # | decision | options | choice | by | why |\n|---|---|---|---|---|---|\n" in text

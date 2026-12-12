@@ -415,6 +415,25 @@ updated: {today}
 """
 
 
+def decisions_md(name, today):
+    return f"""---
+type: notes
+feature: {name}
+status: living
+lifecycle: durable
+created: {today}
+updated: {today}
+---
+
+# Decisions
+
+<!-- one row per call, append-only. by: `user, asked <date>` for an answer, `Claude` for a call made without asking (/auto runs log every one). a revision is a new row naming the row it revises. -->
+
+| # | decision | options | choice | by | why |
+|---|---|---|---|---|---|
+"""
+
+
 def emit(obj):
     print(json.dumps(obj, indent=2))
 
@@ -463,8 +482,9 @@ def cmd_new(a, cwd):
     open(os.path.join(fdir, "tasks.md"), "w").write(tasks_md(name, today))
     open(os.path.join(fdir, "facts.md"), "w").write(facts_md(name, today, branch, base, paired, cpb, cpw, cpbase))
     open(os.path.join(fdir, f"{name}-notes.md"), "w").write(notes_md(name, today))
+    open(os.path.join(fdir, "decisions.md"), "w").write(decisions_md(name, today))
 
-    fe = {"enabled": True, "branch": cpb, "base_branch": cpbase, "worktree": cpw} if paired else {"enabled": False}
+    fe ={"enabled": True, "branch": cpb, "base_branch": cpbase, "worktree": cpw} if paired else {"enabled": False}
     meta = {"name": name, "status": status, "branch": branch or "", "base_branch": base or "",
             "builds_on": [a.builds_on] if a.builds_on else [], "beta_flag": "",
             "frontend": fe, "created": today, "last_session": today}
