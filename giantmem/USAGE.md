@@ -204,6 +204,7 @@ Archiving verbs live on the nouns they act on: `feature archive` and `workspace 
 | `giantmem feature archive --dry-run` | preview |
 | `giantmem workspace archive [src]` | wipe the entire `.giantmem/` after verifying live.db capture, re-init fresh workspace |
 | `giantmem workspace archive --no-reinit` | same, skip re-init (used by `giantmem worktree remove`) |
+| `giantmem workspace restore <old-worktree-path> [--to <dir>] [--feature <name>] [--dry-run]` | write the rows recorded under `<old-worktree-path>/.giantmem/` back to disk; missing files only, never overwrites. Rows outlive deleted or renamed docs, so those come back too: dry-run first |
 
 `giantmem archive run` / `giantmem archive feature` still work as deprecated aliases.
 
@@ -259,6 +260,7 @@ This is the autoarchive entry point: deleting a worktree no longer leaves `.gian
 | `giantmem workspace complete` | mark workspace complete |
 | `giantmem workspace sync` | refresh git log |
 | `giantmem workspace archive [src] [--dry-run] [--no-reinit]` | wipe entire `.giantmem/` after live.db verify, re-init (see Archiving) |
+| `giantmem workspace restore <old-worktree-path> [--to <dir>] [--feature <name>] [--dry-run]` | write a removed worktree's `.giantmem/` back from live.db (see Archiving) |
 | `giantmem workspace gitlog` | update `git-log.md` |
 | `giantmem workspace init [dir] [name]` | initialize `.giantmem/` |
 

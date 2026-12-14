@@ -101,6 +101,7 @@ giantmem feature list                       # feature table, in_progress first
 giantmem feature abandon share-links        # drop a feature, no spec merge, auto-archive
 giantmem feature archive                    # archive every complete/abandoned feature (live.db-verified)
 giantmem workspace archive                  # wipe .giantmem after live.db verify, re-init
+giantmem workspace restore <old-wt> --dry-run  # list a removed worktree's docs live.db can write back
 giantmem archive list [project]             # browse cold snapshot dirs
 giantmem archive stale --days 30            # find dormant workspaces
 

@@ -81,7 +81,44 @@ Per-feature archiving: giantmem feature archive [name].`,
 	},
 }
 
+var (
+	wsRestoreTo      string
+	wsRestoreFeature string
+	wsRestoreDryRun  bool
+)
+
+var workspaceRestoreCmd = &cobra.Command{
+	Use:   "restore <old-worktree-path>",
+	Short: "Write a removed worktree's .giantmem docs back to disk from live.db",
+	Long: `Write every live.db row recorded under <old-worktree-path>/.giantmem/ back
+to <to>/.giantmem/ (default: the same path, for a worktree recreated in place).
+Only files missing on disk are written; an existing file is never overwritten.
+live.db keeps rows for docs later deleted or renamed, so those come back too:
+run --dry-run first, and narrow with --feature.`,
+	Example: `  giantmem workspace restore ~/dev/ai/ai-reports-wt/tell-digest-alert --dry-run
+  giantmem workspace restore ~/dev/ai/ai-reports-wt/tell-digest-alert --feature tell-digest-alert`,
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		res, err := archive.Restore(archiveBasePath(), args[0], wsRestoreTo, wsRestoreFeature, wsRestoreDryRun)
+		if err != nil {
+			return err
+		}
+		verb := "wrote"
+		if wsRestoreDryRun {
+			verb = "would write"
+		}
+		for _, p := range res.Written {
+			fmt.Printf("%s %s\n", verb, p)
+		}
+		fmt.Printf("%s %d, skipped %d already on disk\n", verb, len(res.Written), len(res.Skipped))
+		return nil
+	},
+}
+
 func init() {
+	workspaceRestoreCmd.Flags().StringVar(&wsRestoreTo, "to", "", "worktree to restore into (default: old-worktree-path)")
+	workspaceRestoreCmd.Flags().StringVar(&wsRestoreFeature, "feature", "", "restore only .giantmem/features/<name>/")
+	workspaceRestoreCmd.Flags().BoolVar(&wsRestoreDryRun, "dry-run", false, "list what would be written")
 	workspaceArchiveCmd.Flags().BoolVar(&wsArchiveDryRun, "dry-run", false, "show what would happen")
 	workspaceArchiveCmd.Flags().BoolVar(&wsArchiveNoReinit, "no-reinit", false, "skip workspace_init after wipe")
 
@@ -101,6 +138,7 @@ func init() {
 		deprecatedWorkspaceSubcmd("complete-feature", "workspace_complete_feature", "Mark the active (or named) feature complete", "use `giantmem feature complete`"),
 		workspaceSubcmd("gitlog", "workspace_gitlog", "Update git-log.md"),
 		workspaceArchiveCmd,
+		workspaceRestoreCmd,
 	)
 	rootCmd.AddCommand(workspaceCmd)
 }
