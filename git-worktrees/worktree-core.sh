@@ -941,6 +941,13 @@ __wt_gc_one() {
         return 0
     fi
 
+    # one worktree can carry a multi-PR feature: a merge is not the end of it, and its docs live only here
+    local open
+    if open=$(__wt_gc_open_work "$path"); then
+        echo "$tag: keep, feature $open has open tasks"
+        return 0
+    fi
+
     local merged=0 shas status=""
     case "$(git -C "$path" remote get-url origin 2>/dev/null)" in
         *github.com*) shas=$(cd "$path" && gh pr list --head "$branch" --state merged --json headRefOid -q '.[].headRefOid' 2>/dev/null) ;;
@@ -978,6 +985,22 @@ __wt_gc_one() {
     # squash merges defeat -d; the tip matched the merged head, so nothing is lost
     [ $merged -eq 1 ] && git -C "$base/.bare" branch -D "$branch" >/dev/null
     echo "$tag: removed ($reason)"
+}
+
+__wt_gc_open_work() {
+    local meta st
+    for meta in "$1"/.giantmem/features/*/meta.json; do
+        [ -f "$meta" ] || continue
+        st=$(sed -n 's/.*"status": *"\([a-z_]*\)".*/\1/p' "$meta" | head -1)
+        case "$st" in complete|abandoned) continue ;; esac
+        # feature.py seeds tasks.md with a lone "- [ ] 1.1 ..." placeholder
+        if grep -E '^[[:space:]]*[-*] \[ \]' "${meta%/meta.json}/tasks.md" 2>/dev/null |
+            grep -qvE '^[[:space:]]*[-*] \[ \] 1\.1 \.\.\.[[:space:]]*$'; then
+            basename "${meta%/meta.json}"
+            return 0
+        fi
+    done
+    return 1
 }
 
 # ---------------------------------------------------------------------------

@@ -35,6 +35,8 @@ add c
 add d claude
 add e claude
 add f claude
+add h claude
+add i claude
 for h in agent-x tidelock-x; do
     br=$([ "$h" = agent-x ] && echo g || echo tidelock/x)
     git -C "$tmp/proj/.bare" worktree add -q -b "$br" ".claude/worktrees/$h" main
@@ -44,10 +46,20 @@ done
 check "marker written only from a claude shell" '[ -f "$tmp/proj/.bare/worktrees/a/claude-created" ] && [ ! -f "$tmp/proj/.bare/worktrees/c/claude-created" ]'
 
 tip() { git -C "$1" rev-parse HEAD; }
-merged_json="[{\"sha\":\"$(tip "$tmp/proj/a")\"},{\"sha\":\"$(tip "$tmp/proj/c")\"},{\"sha\":\"$(tip "$tmp/proj/d")\"},{\"sha\":\"$(tip "$tmp/proj/e")\"},{\"sha\":\"$(tip "$tmp/proj/.bare/.claude/worktrees/agent-x")\"},{\"sha\":\"$(tip "$tmp/proj/.bare/.claude/worktrees/tidelock-x")\"}]"
+merged_json="[{\"sha\":\"$(tip "$tmp/proj/h")\"},{\"sha\":\"$(tip "$tmp/proj/i")\"},{\"sha\":\"$(tip "$tmp/proj/a")\"},{\"sha\":\"$(tip "$tmp/proj/c")\"},{\"sha\":\"$(tip "$tmp/proj/d")\"},{\"sha\":\"$(tip "$tmp/proj/e")\"},{\"sha\":\"$(tip "$tmp/proj/.bare/.claude/worktrees/agent-x")\"},{\"sha\":\"$(tip "$tmp/proj/.bare/.claude/worktrees/tidelock-x")\"}]"
 echo dirty >"$tmp/proj/e/file.txt"
 mkdir -p "$tmp/proj/f/.giantmem/features/f"
 printf '{\n  "name": "f",\n  "status": "complete"\n}\n' >"$tmp/proj/f/.giantmem/features/f/meta.json"
+# h: multi-PR feature under another name (worktree switched branch), tasks left after this merge
+mkdir -p "$tmp/proj/h/.giantmem/features/plan-h" "$tmp/proj/h/.giantmem/features/h"
+printf '{\n  "name": "plan-h",\n  "status": "in_progress"\n}\n' >"$tmp/proj/h/.giantmem/features/plan-h/meta.json"
+printf '## 1. first pr\n\n- [x] 1.1 ship\n\n## 2. second pr\n\n  - [ ] 2.1 build\n' >"$tmp/proj/h/.giantmem/features/plan-h/tasks.md"
+printf '{\n  "name": "h",\n  "status": "complete"\n}\n' >"$tmp/proj/h/.giantmem/features/h/meta.json"
+printf -- '- [ ] 1.1 left behind\n' >"$tmp/proj/h/.giantmem/features/h/tasks.md"
+# i: auto-seeded feature, tasks.md still the template
+mkdir -p "$tmp/proj/i/.giantmem/features/i"
+printf '{\n  "name": "i",\n  "status": "in_progress"\n}\n' >"$tmp/proj/i/.giantmem/features/i/meta.json"
+printf '## 1. {Section}\n\n- [ ] 1.1 ...\n' >"$tmp/proj/i/.giantmem/features/i/tasks.md"
 (cd "$tmp/proj/d" && exec sleep 60) &
 holder=$!
 sleep 1
@@ -70,6 +82,8 @@ check "unmarked: kept" '[ -d "$tmp/proj/c" ]'
 check "in use: kept" '[ -d "$tmp/proj/d" ] && grep -q "d: keep, in use" <<<"$out"'
 check "dirty: kept" '[ -d "$tmp/proj/e" ] && grep -q "e: keep, uncommitted" <<<"$out"'
 check "feature complete: worktree gone, branch kept" '[ ! -d "$tmp/proj/f" ] && git -C "$tmp/proj/.bare" rev-parse -q --verify refs/heads/f >/dev/null'
+check "merged, open feature with tasks left: kept" '[ -d "$tmp/proj/h" ] && grep -q "h: keep, feature plan-h has open tasks" <<<"$out"'
+check "merged, seeded feature only: removed" '[ ! -d "$tmp/proj/i" ]'
 check "harness agent worktree: removed" '[ ! -d "$tmp/proj/.bare/.claude/worktrees/agent-x" ]'
 check "tidelock run: kept" '[ -d "$tmp/proj/.bare/.claude/worktrees/tidelock-x" ]'
 
