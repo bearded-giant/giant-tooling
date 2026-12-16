@@ -81,6 +81,47 @@ __wt_tmux_rename() {
 # setup - post-creation worktree initialization driven by config
 # ---------------------------------------------------------------------------
 
+__wt_install_deps() {
+    local prefix="$1" target_dir="$2"
+    local custom=$(__wt_config "$prefix" INSTALL_CMD)
+    if [ -n "$custom" ]; then
+        echo "Running $custom..."
+        (cd "$target_dir" && eval "$custom") || echo "Warning: $custom failed"
+        return 0
+    fi
+
+    # frozen: a fresh checkout must never rewrite its tracked lockfile
+    local node_cmd=""
+    if [ -f "$target_dir/pnpm-lock.yaml" ]; then node_cmd="pnpm install --frozen-lockfile"
+    elif [ -f "$target_dir/bun.lock" ] || [ -f "$target_dir/bun.lockb" ]; then node_cmd="bun install --frozen-lockfile"
+    elif [ -f "$target_dir/yarn.lock" ]; then node_cmd="yarn install --frozen-lockfile"
+    elif [ -f "$target_dir/package-lock.json" ]; then node_cmd="npm ci"
+    fi
+    if [ -n "$node_cmd" ]; then
+        if ! command -v "${node_cmd%% *}" &>/dev/null; then
+            echo "Warning: ${node_cmd%% *} not on PATH, skipping install"
+        else
+            echo "Running $node_cmd..."
+            # subshell: nvm switches node for the install only, not the caller's shell
+            (
+                cd "$target_dir" || exit 1
+                if [ -f .nvmrc ] && type nvm &>/dev/null; then nvm use || nvm install; fi
+                $node_cmd
+            ) || echo "Warning: $node_cmd failed"
+        fi
+    fi
+
+    local py_framework=$(__wt_config "$prefix" PY_FRAMEWORK)
+    if [ -f "$target_dir/uv.lock" ] || { [ "$py_framework" = "uv" ] && [ -f "$target_dir/pyproject.toml" ]; }; then
+        if ! command -v uv &>/dev/null; then
+            echo "Warning: uv not on PATH, skipping uv sync"
+        else
+            echo "Running uv sync..."
+            (cd "$target_dir" && uv sync) || echo "Warning: uv sync failed"
+        fi
+    fi
+}
+
 __wt_setup() {
     local prefix="$1" branch="$2"
     local base=$(__wt_config "$prefix" BASE)
@@ -171,22 +212,7 @@ __wt_setup() {
         fi
     fi
 
-    # python framework setup (uv auto-installs; poetry/pip leave to user)
-    local py_framework=$(__wt_config "$prefix" PY_FRAMEWORK "")
-    case "$py_framework" in
-        uv)
-            if ! command -v uv &>/dev/null; then
-                echo "Warning: PY_FRAMEWORK=uv but 'uv' not on PATH, skipping venv setup"
-            elif [ -f "$target_dir/pyproject.toml" ]; then
-                echo "Creating uv venv..."
-                (cd "$target_dir" && uv venv) || echo "Warning: uv venv failed"
-                echo "Running uv sync..."
-                (cd "$target_dir" && uv sync) || echo "Warning: uv sync failed"
-            else
-                echo "uv: no pyproject.toml found, skipping venv/sync"
-            fi
-            ;;
-    esac
+    __wt_install_deps "$prefix" "$target_dir"
 
     # workspace init
     if type workspace_init &>/dev/null; then
@@ -1884,9 +1910,11 @@ wt_init() {
     # strip trailing /.bare in case user pasted full bare path
     base_dir="${base_dir%/.bare}"
 
-    echo "Stack options: python, node, lua, bash, other"
-    read -rp "Stack [python]: " stack
-    stack="${stack:-python}"
+    local stack_default="python"
+    git -C "$base_dir/.bare" cat-file -e HEAD:package.json 2>/dev/null && stack_default="node"
+    echo "Stack options: python, node (js/ts), lua, bash, other"
+    read -rp "Stack [$stack_default]: " stack
+    stack="${stack:-$stack_default}"
 
     local py_framework=""
     if [ "$stack" = "python" ]; then
@@ -1953,21 +1981,18 @@ wt_init() {
     fi
 
     local hint_default=""
-    case "$stack" in
-        python)
-            case "$py_framework" in
-                uv)     hint_default="Run 'uv sync' to install dependencies" ;;
-                poetry) hint_default="Run 'posh' to activate the Poetry shell" ;;
-                pip)    hint_default="Activate venv: source .venv/bin/activate && pip install -r requirements.txt" ;;
-            esac
-            ;;
-        node)   hint_default="Run 'pnpm install' to set up dependencies" ;;
+    case "$py_framework" in
+        poetry) hint_default="Run 'posh' to activate the Poetry shell" ;;
+        pip)    hint_default="Activate venv: source .venv/bin/activate && pip install -r requirements.txt" ;;
     esac
     local pkg_hint=""
     if [ -n "$hint_default" ]; then
         read -rp "Package hint [$hint_default]: " pkg_hint
         pkg_hint="${pkg_hint:-$hint_default}"
     fi
+
+    echo "Setup installs deps from root lockfiles (pnpm, bun, yarn, npm, uv)."
+    read -rp "Install command instead, e.g. 'make setup' (empty = lockfiles, ':' = skip): " install_cmd
 
     local ws_default="${prefix%wt}ws"
     [ "$ws_default" = "ws" ] && ws_default="${prefix}ws"
@@ -1998,6 +2023,7 @@ ${uc}_REPAIR_SKIP="wt-bootstrap scratch .giantmem"
 ${uc}_VERSION_FILE="${version_file}"
 ${uc}_VERSION_CONTENT="${version_content}"
 ${uc}_PKG_HINT="${pkg_hint}"
+${uc}_INSTALL_CMD="${install_cmd}"
 ${uc}_WS_BASE="${ws_base}"
 
 wt_register ${prefix}

@@ -33,7 +33,9 @@ The bare repo lives at `{base}/.bare` and worktrees are siblings, not children. 
 
 Per-project prefix functions (`cwt`, `awt`, etc.) are how you actually use this. `wt_register` binds twenty-odd functions per prefix using `eval`, then your muscle memory does the rest. Two-key moves replace ten-key git invocations. The wizard exists because writing a config by hand is friction nobody needs.
 
-Worktrees are throwaway. Spin one up for a feature, do the work, kill the worktree when done, never touch git directly. Before removal, `.giantmem/` is swept into the giantmem `live.db` (via `giantmem db index backfill --workspace`), so context survives in the searchable DB even after the worktree dir is gone. `giantmem workspace restore <old-worktree-path>` writes it back to disk once you recreate the worktree. Stack-aware setup (python/node/lua/bash) runs on create so you don't re-pin versions per worktree.
+Worktrees are throwaway. Spin one up for a feature, do the work, kill the worktree when done, never touch git directly. Before removal, `.giantmem/` is swept into the giantmem `live.db` (via `giantmem db index backfill --workspace`), so context survives in the searchable DB even after the worktree dir is gone. `giantmem workspace restore <old-worktree-path>` writes it back to disk once you recreate the worktree.
+
+A new worktree comes up with its dependencies installed. Setup runs after the checkout exists, so it just looks at the lockfiles in the worktree root: `pnpm-lock.yaml`, `bun.lock`/`bun.lockb`, `yarn.lock` or `package-lock.json` gets a frozen install (with `nvm use` first when there's an `.nvmrc`), and `uv.lock` gets `uv sync`. A repo with both gets both. No per-stack config needed, and a Python project that moves to TS just works. Only the root counts, so a repo whose real setup lives elsewhere (a Python app nested in a TS monorepo, a registry token wrapper) sets `{PREFIX}_INSTALL_CMD` in its config, like `make setup && make engine-setup`; that replaces lockfile detection, and `:` turns installs off. Test: `test-install.sh`.
 
 Because a worktree usually maps one-to-one to a feature, creating one runs the same `feature.py new <branch>` that Claude's `/new-feature` uses, so the `.giantmem/features/<branch>/` folder (proposal, tasks, facts, notes, specs) is scaffolded before you start. Base branches (main/master/develop/stage) are skipped.
 
@@ -93,6 +95,7 @@ wt_adopt
 wt_init
 # Wizard. Set base dir to ~/dev/myrepo-wt when prompted.
 # Detects existing .bare and tells you to SKIP {prefix}_init.
+# Stack defaults to node when the repo has a root package.json.
 ```
 
 `wt_adopt` errors out on: not a git repo, already bare, detached HEAD, submodules present (unsupported), linked worktree (`.git` is a file), or target `{name}-wt` already exists.
