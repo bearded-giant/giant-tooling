@@ -122,6 +122,57 @@ __wt_install_deps() {
     fi
 }
 
+__wt_deps_inputs() {
+    local prefix="$1" dir="$2" f
+    for f in pnpm-lock.yaml bun.lock bun.lockb yarn.lock package-lock.json uv.lock; do
+        [ -f "$dir/$f" ] && return 0
+    done
+    [ -n "$(__wt_config "$prefix" INSTALL_CMD)" ] && return 0
+    [ "$(__wt_config "$prefix" PY_FRAMEWORK)" = "uv" ] && [ -f "$dir/pyproject.toml" ]
+}
+
+__wt_deps_hash() {
+    local prefix="$1" dir="$2" f
+    {
+        for f in pnpm-lock.yaml bun.lock bun.lockb yarn.lock package-lock.json uv.lock pyproject.toml .nvmrc; do
+            [ -f "$dir/$f" ] && { echo "$f"; cat "$dir/$f"; }
+        done
+        __wt_config "$prefix" INSTALL_CMD
+        __wt_config "$prefix" PY_FRAMEWORK
+    } | cksum | cut -d' ' -f1
+}
+
+__wt_deps_stamp() {
+    local gd
+    gd=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) && echo "$gd/wt-deps-stamp"
+}
+
+# current: the last good install saw these exact lockfiles and its output dirs are still there
+wt_deps_current() {
+    local prefix="$1" dir="$2" stamp
+    __wt_deps_inputs "$prefix" "$dir" || return 0
+    if [ -f "$dir/pnpm-lock.yaml" ] || [ -f "$dir/bun.lock" ] || [ -f "$dir/bun.lockb" ] || [ -f "$dir/yarn.lock" ] || [ -f "$dir/package-lock.json" ]; then
+        [ -d "$dir/node_modules" ] || return 1
+    fi
+    if [ -f "$dir/uv.lock" ] && [ ! -d "$dir/.venv" ]; then return 1; fi
+    stamp=$(__wt_deps_stamp "$dir") || return 1
+    [ "$(cat "$stamp" 2>/dev/null)" = "$(__wt_deps_hash "$prefix" "$dir")" ]
+}
+
+# deps follow the lockfiles after any pull, carry, or new worktree; install output only reports trouble as Warning lines
+wt_ensure_deps() {
+    local prefix="$1" dir="$2" out stamp
+    if wt_deps_current "$prefix" "$dir"; then
+        echo "deps current"
+        return 0
+    fi
+    out=$(__wt_install_deps "$prefix" "$dir" 2>&1)
+    printf '%s\n' "$out"
+    [[ "$out" == *"Warning:"* ]] && return 1
+    stamp=$(__wt_deps_stamp "$dir") && __wt_deps_hash "$prefix" "$dir" >"$stamp"
+    return 0
+}
+
 __wt_setup() {
     local prefix="$1" branch="$2"
     local base=$(__wt_config "$prefix" BASE)

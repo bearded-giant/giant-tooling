@@ -86,6 +86,35 @@ unset -f nvm
 run nonvm package.json package-lock.json .nvmrc
 check "no nvm in shell: install still runs" '[ "$(cat "$tmp/log")" = "npm ci @ nonvm" ]'
 
+printf '#!/bin/sh\necho "pnpm $* @ $(basename "$PWD")" >>"%s/log"\n' "$tmp" >"$tmp/bin/pnpm"
+chmod +x "$tmp/bin/pnpm"
+ens="$tmp/ens"
+rm -rf "$ens" "$tmp/log"
+"$git_bin" init -q "$ens"
+echo v1 >"$ens/pnpm-lock.yaml"
+wt_ensure_deps ti "$ens" >/dev/null 2>&1
+check "ensure: missing node_modules installs once" '[ "$(grep -c "pnpm install" "$tmp/log")" = 1 ]'
+check "ensure: stamp lands in the git dir, not the tree" '[ -s "$ens/.git/wt-deps-stamp" ] && [ ! -e "$ens/wt-deps-stamp" ]'
+mkdir "$ens/node_modules"
+out=$(wt_ensure_deps ti "$ens" 2>&1)
+check "ensure: unchanged lockfile with node_modules is current" '[ "$out" = "deps current" ] && [ "$(grep -c "pnpm install" "$tmp/log")" = 1 ]'
+echo v2 >"$ens/pnpm-lock.yaml"
+wt_ensure_deps ti "$ens" >/dev/null 2>&1
+check "ensure: a changed lockfile reinstalls" '[ "$(grep -c "pnpm install" "$tmp/log")" = 2 ]'
+rm -rf "$ens/node_modules"
+wt_deps_current ti "$ens"
+check "current: node_modules gone means not current" '[ $? -ne 0 ]'
+rm "$tmp/bin/pnpm"
+stamp_before=$(cat "$ens/.git/wt-deps-stamp")
+wt_ensure_deps ti "$ens" >/dev/null 2>&1
+rc=$?
+check "ensure: pnpm missing fails and keeps the old stamp" '[ $rc -ne 0 ] && [ "$(cat "$ens/.git/wt-deps-stamp")" = "$stamp_before" ]'
+nolock="$tmp/ens-nolock"
+"$git_bin" init -q "$nolock"
+echo '{}' >"$nolock/package.json"
+out=$(wt_ensure_deps ti "$nolock" 2>&1)
+check "ensure: no lockfile is current, nothing runs" '[ "$out" = "deps current" ] && [ ! -e "$nolock/.git/wt-deps-stamp" ]'
+
 wizard() {
     local base="$1"
     mkdir -p "$tmp/wiz"
