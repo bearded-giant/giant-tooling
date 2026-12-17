@@ -1021,7 +1021,7 @@ __wt_gc_one() {
     # one worktree can carry a multi-PR feature: a merge is not the end of it, and its docs live only here
     local open
     if open=$(__wt_gc_open_work "$path"); then
-        echo "$tag: keep, feature $open has open tasks"
+        echo "$tag: keep, $open has open tasks"
         return 0
     fi
 
@@ -1073,10 +1073,14 @@ __wt_gc_open_work() {
         # feature.py seeds tasks.md with a lone "- [ ] 1.1 ..." placeholder
         if grep -E '^[[:space:]]*[-*] \[ \]' "${meta%/meta.json}/tasks.md" 2>/dev/null |
             grep -qvE '^[[:space:]]*[-*] \[ \] 1\.1 \.\.\.[[:space:]]*$'; then
-            basename "${meta%/meta.json}"
+            echo "feature $(basename "${meta%/meta.json}")"
             return 0
         fi
     done
+    if grep -qE '^[[:space:]]*[-*] \[ \]' "$1/.giantmem/tasks.md" 2>/dev/null; then
+        echo "worktree tasks.md"
+        return 0
+    fi
     return 1
 }
 

@@ -37,6 +37,7 @@ add e claude
 add f claude
 add h claude
 add i claude
+add j claude
 for h in agent-x tidelock-x; do
     br=$([ "$h" = agent-x ] && echo g || echo tidelock/x)
     git -C "$tmp/proj/.bare" worktree add -q -b "$br" ".claude/worktrees/$h" main
@@ -46,7 +47,7 @@ done
 check "marker written only from a claude shell" '[ -f "$tmp/proj/.bare/worktrees/a/claude-created" ] && [ ! -f "$tmp/proj/.bare/worktrees/c/claude-created" ]'
 
 tip() { git -C "$1" rev-parse HEAD; }
-merged_json="[{\"sha\":\"$(tip "$tmp/proj/h")\"},{\"sha\":\"$(tip "$tmp/proj/i")\"},{\"sha\":\"$(tip "$tmp/proj/a")\"},{\"sha\":\"$(tip "$tmp/proj/c")\"},{\"sha\":\"$(tip "$tmp/proj/d")\"},{\"sha\":\"$(tip "$tmp/proj/e")\"},{\"sha\":\"$(tip "$tmp/proj/.bare/.claude/worktrees/agent-x")\"},{\"sha\":\"$(tip "$tmp/proj/.bare/.claude/worktrees/tidelock-x")\"}]"
+merged_json="[{\"sha\":\"$(tip "$tmp/proj/j")\"},{\"sha\":\"$(tip "$tmp/proj/h")\"},{\"sha\":\"$(tip "$tmp/proj/i")\"},{\"sha\":\"$(tip "$tmp/proj/a")\"},{\"sha\":\"$(tip "$tmp/proj/c")\"},{\"sha\":\"$(tip "$tmp/proj/d")\"},{\"sha\":\"$(tip "$tmp/proj/e")\"},{\"sha\":\"$(tip "$tmp/proj/.bare/.claude/worktrees/agent-x")\"},{\"sha\":\"$(tip "$tmp/proj/.bare/.claude/worktrees/tidelock-x")\"}]"
 echo dirty >"$tmp/proj/e/file.txt"
 mkdir -p "$tmp/proj/f/.giantmem/features/f"
 printf '{\n  "name": "f",\n  "status": "complete"\n}\n' >"$tmp/proj/f/.giantmem/features/f/meta.json"
@@ -60,6 +61,9 @@ printf -- '- [ ] 1.1 left behind\n' >"$tmp/proj/h/.giantmem/features/h/tasks.md"
 mkdir -p "$tmp/proj/i/.giantmem/features/i"
 printf '{\n  "name": "i",\n  "status": "in_progress"\n}\n' >"$tmp/proj/i/.giantmem/features/i/meta.json"
 printf '## 1. {Section}\n\n- [ ] 1.1 ...\n' >"$tmp/proj/i/.giantmem/features/i/tasks.md"
+# j: no feature, worktree tasks file with an open line
+mkdir -p "$tmp/proj/j/.giantmem"
+printf -- '- [x] 1.1 shipped (sha abc1234)\n- [ ] 1.2 follow-up\n' >"$tmp/proj/j/.giantmem/tasks.md"
 (cd "$tmp/proj/d" && exec sleep 60) &
 holder=$!
 sleep 1
@@ -84,6 +88,7 @@ check "dirty: kept" '[ -d "$tmp/proj/e" ] && grep -q "e: keep, uncommitted" <<<"
 check "feature complete: worktree gone, branch kept" '[ ! -d "$tmp/proj/f" ] && git -C "$tmp/proj/.bare" rev-parse -q --verify refs/heads/f >/dev/null'
 check "merged, open feature with tasks left: kept" '[ -d "$tmp/proj/h" ] && grep -q "h: keep, feature plan-h has open tasks" <<<"$out"'
 check "merged, seeded feature only: removed" '[ ! -d "$tmp/proj/i" ]'
+check "merged, open worktree tasks: kept" '[ -d "$tmp/proj/j" ] && grep -q "j: keep, worktree tasks.md has open tasks" <<<"$out"'
 check "harness agent worktree: removed" '[ ! -d "$tmp/proj/.bare/.claude/worktrees/agent-x" ]'
 check "tidelock run: kept" '[ -d "$tmp/proj/.bare/.claude/worktrees/tidelock-x" ]'
 
