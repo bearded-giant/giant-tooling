@@ -277,6 +277,7 @@ workspace_migrate() {
         local basename=$(basename "$file")
         [ "$basename" = "WORKSPACE.md" ] && continue
         [ "$basename" = "notes.md" ] && continue
+        [ "$basename" = "tasks.md" ] && continue
 
         local dest=""
         local reason=""

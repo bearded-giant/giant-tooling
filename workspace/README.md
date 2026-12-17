@@ -57,6 +57,7 @@ Run these inside Claude Code sessions (defined in the claude-code-config repo):
 .giantmem/
 ├── WORKSPACE.md           # project overview
 ├── notes.md               # freeform notes
+├── tasks.md               # worktree task list for work outside a feature
 ├── artifacts.json         # typed index (giantmem artifact reindex)
 ├── features/
 │   ├── _index.md          # feature table

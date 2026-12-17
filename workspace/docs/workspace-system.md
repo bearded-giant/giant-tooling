@@ -58,6 +58,7 @@ project/
 └── .giantmem/
     ├── WORKSPACE.md          # branch/project purpose, status
     ├── notes.md              # freeform notes
+    ├── tasks.md              # worktree task list for work outside a feature
     ├── features/
     │   ├── _index.md         # feature table, maintained by feature.py
     │   ├── features.json     # status cache, authoritative "active feature" signal
@@ -119,7 +120,7 @@ Already in a Claude session and want to start using the workspace? Run `workspac
 
 ### Migration Logic
 
-`workspace_migrate` looks at each file directly under `.giantmem/` (skipping `WORKSPACE.md` and `notes.md`) and moves it:
+`workspace_migrate` looks at each file directly under `.giantmem/` (skipping `WORKSPACE.md`, `notes.md`, and `tasks.md`) and moves it:
 
 | Pattern | Destination |
 |---------|-------------|

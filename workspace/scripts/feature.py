@@ -345,6 +345,7 @@ status auto-derives from checkbox %:
   0 < x < 100% = ready
   100%     = done
 no manual status updates needed — `giantmem artifact list -f {name}` reflects live %.
+line tags: (dep N.M) (mr <repo>#N) (sha <hex>) (me: daily <id>) (decide: <doc path>)
 -->
 
 ## 1. {{Section}}
