@@ -95,6 +95,8 @@ func Classify(rel string) (Classification, bool) {
 			return Classification{Type: "workspace"}, true
 		case "notes.md":
 			return Classification{Type: "notes", Name: "notes"}, true
+		case "tasks.md":
+			return Classification{Type: "tasks", Name: "tasks"}, true
 		}
 	}
 	if parts[0] == "history" && len(parts) >= 2 {

@@ -31,6 +31,7 @@ func TestClassify(t *testing.T) {
 		// everything real carries a type
 		{"WORKSPACE.md", "workspace", "", "", true},
 		{"notes.md", "notes", "", "notes", true},
+		{"tasks.md", "tasks", "", "tasks", true},
 		{"history/sessions.md", "history", "", "sessions", true},
 		{"history/sessions/20260713_133642_1eda8565.md", "history", "", "sessions/20260713_133642_1eda8565", true},
 		{"prompts/kickoff.md", "prompt", "", "kickoff", true},

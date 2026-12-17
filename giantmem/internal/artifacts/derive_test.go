@@ -100,6 +100,13 @@ func TestDeriveFromLiveDoc_TasksStatusFromCheckboxes(t *testing.T) {
 	if b.Status != "done" {
 		t.Errorf("all checked status = %q, want done", b.Status)
 	}
+	w, ok := DeriveFromLiveDoc("tasks.md", content, "repo", "", "")
+	if !ok || w.Type != "tasks" || w.Status != "ready" {
+		t.Errorf("worktree tasks.md = %+v (ok %v), want tasks/ready", w, ok)
+	}
+	if BuildID(w) == BuildID(a) {
+		t.Errorf("worktree and feature tasks share id %q", BuildID(w))
+	}
 }
 
 func TestDeriveFromLiveDoc_NonArtifactRejected(t *testing.T) {
