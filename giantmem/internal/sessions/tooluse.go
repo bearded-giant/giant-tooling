@@ -42,6 +42,7 @@ var (
 	mrURLRe       = regexp.MustCompile(`https://gitlab\.[\w.-]+/[\w./-]+/-/merge_requests/\d+|https://github\.com/[\w.-]+/[\w.-]+/pull/\d+`)
 	mrCreateRe    = regexp.MustCompile(`\b(?:glab\s+mr|gh\s+pr)\s+create\b`)
 	doitIDRe      = regexp.MustCompile(`\[id:([^\]\s]+)\]`)
+	oweLineRe     = regexp.MustCompile(`^daily (\S+) \((.*)\)$`)
 )
 
 type contentBlock struct {
@@ -278,6 +279,13 @@ func (s *linkSet) fromResult(tool string, in map[string]any, text, ts string, is
 		if tool == "run_command" && !isErr && strings.Contains(cmd, "git push") {
 			if u := mrURLRe.FindString(text); u != "" {
 				s.addMR(u, ts)
+			}
+		}
+		if !isErr && strings.Contains(cmd, "owe.py") && strings.Contains(cmd, " add") {
+			for _, line := range strings.Split(text, "\n") {
+				if m := oweLineRe.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
+					s.add("doit", m[1], clip(m[2], 120), ts)
+				}
 			}
 		}
 		if !strings.Contains(cmd, "note.py") || !strings.Contains(cmd, " new") {

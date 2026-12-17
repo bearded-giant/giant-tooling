@@ -279,3 +279,22 @@ func TestExtractPublishLinks(t *testing.T) {
 		}
 	}
 }
+
+func TestExtractOweLinks(t *testing.T) {
+	path := writeFixture(t,
+		record("assistant", "2026-12-17T10:00:00Z", use("o1", "Bash", map[string]any{"command": "python3 ~/.claude/scripts/owe.py add --text \"rotate key\" --type gate"})),
+		record("user", "2026-12-17T10:00:01Z", result("o1", false, "daily 1797516780_7131899 (cc: rotate key)\n")),
+		record("assistant", "2026-12-17T10:00:02Z", use("o2", "Bash", map[string]any{"command": "python3 ~/.claude/scripts/owe.py add --text x --type gate"})),
+		record("user", "2026-12-17T10:00:03Z", result("o2", true, "daily 999_1 (cc: x)\n")),
+		record("assistant", "2026-12-17T10:00:04Z", use("o3", "Bash", map[string]any{"command": "python3 ~/.claude/scripts/owe.py done 17_1 --note ok"})),
+		record("user", "2026-12-17T10:00:05Z", result("o3", false, "daily 17_1 closed: DONE ok\n")),
+	)
+	_, links, err := ExtractToolCalls(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Link{{Kind: "doit", Target: "1797516780_7131899", Label: "cc: rotate key", TS: "2026-12-17T10:00:01Z"}}
+	if len(links) != len(want) || links[0] != want[0] {
+		t.Fatalf("links = %+v, want %+v", links, want)
+	}
+}
