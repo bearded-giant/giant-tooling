@@ -55,6 +55,9 @@ workspace_migrate_dir() {
 
 # Initialize workspace structure in a directory
 workspace_init() {
+    case "${1:-}" in
+        -*) echo "usage: workspace init [dir] [name]"; return 0 ;;
+    esac
     local target_dir="${1:-$PWD}"
     local name="${2:-$(basename "$target_dir")}"
     local scratch_dir="$target_dir/.giantmem"
