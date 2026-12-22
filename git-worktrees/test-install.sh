@@ -140,4 +140,9 @@ check "wizard: package.json in .bare defaults stack to node" 'grep -qx "WIZWT_ST
 check "wizard: install command lands in config" 'grep -qx "WIZWT_INSTALL_CMD=\"make setup\"" "$conf"'
 check "wizard: node stack writes no stale install hint" 'grep -qx "WIZWT_PKG_HINT=\"\"" "$conf"'
 
+echo '{"a":1}' >"$tmp/wiz/package.json"
+echo x >"$tmp/wiz/.env"
+check "bootstrap: a tracked file is kept" '__wt_tracked_file "$origin" "$tmp/wiz/package.json"'
+check "bootstrap: an untracked file is copied" '! __wt_tracked_file "$origin" "$tmp/wiz/.env"'
+
 exit $fail

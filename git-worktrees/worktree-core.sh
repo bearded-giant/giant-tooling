@@ -173,6 +173,11 @@ wt_ensure_deps() {
     return 0
 }
 
+# a file git tracks in the worktree wins over the wt-bootstrap copy, which drifts
+__wt_tracked_file() {
+    [ -f "$2" ] && git -C "$1" ls-files --error-unmatch "$(basename "$2")" >/dev/null 2>&1
+}
+
 __wt_setup() {
     local prefix="$1" branch="$2"
     local base=$(__wt_config "$prefix" BASE)
@@ -200,8 +205,8 @@ __wt_setup() {
     # bulk copy from wt-bootstrap/ (CLAUDE.md handled by claude session hook)
     if [ -d "$bootstrap_dir" ]; then
         echo "Copying bootstrap files..."
-        find "$bootstrap_dir" -maxdepth 1 -name "CLAUDE.md" -prune -o -name ".*" -prune -o -print | tail -n +2 | while read -r f; do cp -r "$f" "$target_dir"/ 2>/dev/null; done
-        find "$bootstrap_dir" -maxdepth 1 -name ".[^.]*" ! -name ".git" -print | while read -r f; do cp -r "$f" "$target_dir"/ 2>/dev/null; done
+        find "$bootstrap_dir" -maxdepth 1 -name "CLAUDE.md" -prune -o -name ".*" -prune -o -print | tail -n +2 | while read -r f; do __wt_tracked_file "$target_dir" "$f" || cp -r "$f" "$target_dir"/ 2>/dev/null; done
+        find "$bootstrap_dir" -maxdepth 1 -name ".[^.]*" ! -name ".git" -print | while read -r f; do __wt_tracked_file "$target_dir" "$f" || cp -r "$f" "$target_dir"/ 2>/dev/null; done
         echo "Bootstrap files copied"
     fi
 
