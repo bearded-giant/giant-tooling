@@ -131,6 +131,32 @@ var sessLinksCmd = &cobra.Command{
 	},
 }
 
+var sessCardCmd = &cobra.Command{
+	Use:   "card <id>...",
+	Short: "Print sessions as JSON card rows: where, when, summary, links; never a prompt",
+	Args:  cobra.MinimumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		a, err := db.Open(archiveDBPath())
+		if err != nil {
+			return err
+		}
+		defer a.Close()
+		live, err := db.Open(liveDBPath())
+		if err != nil {
+			return err
+		}
+		defer live.Close()
+		cards, err := hub.Cards(a, live, archiveBasePath(), args)
+		if err != nil {
+			return err
+		}
+		for i, c := range cards {
+			cards[i].Resume = resumeCommand(c.Provider, c.Cwd, c.SessionID)
+		}
+		return output.JSON(cards)
+	},
+}
+
 var toolsCmd = &cobra.Command{
 	Use:   "tools",
 	Short: "Search tool calls across every session and subagent",
@@ -298,7 +324,7 @@ func init() {
 	toolsFindCmd.Flags().BoolVar(&hubLinks, "links", false, "add a giantmem:// link column")
 	toolsFindCmd.Flags().BoolVar(&hubStarred, "starred", false, "only calls starred in the GUI (query optional)")
 	toolsFindCmd.Flags().BoolVar(&hubFull, "full", false, "print each call's full input and result head")
-	sessionCmd.AddCommand(sessToolsCmd, sessFilesCmd, sessLinksCmd)
+	sessionCmd.AddCommand(sessToolsCmd, sessFilesCmd, sessLinksCmd, sessCardCmd)
 	toolsCmd.AddCommand(toolsFindCmd)
 	rootCmd.AddCommand(toolsCmd)
 }

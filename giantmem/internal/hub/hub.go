@@ -71,6 +71,7 @@ type Bundle struct {
 	Cwd         string       `json:"cwd,omitempty"`
 	Branch      string       `json:"branch,omitempty"`
 	FirstPrompt string       `json:"first_prompt,omitempty"`
+	Started     string       `json:"started,omitempty"`
 	Updated     string       `json:"updated,omitempty"`
 	Resume      string       `json:"resume,omitempty"`
 	Files       []BundleFile `json:"files"`
