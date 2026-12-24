@@ -75,13 +75,20 @@ func TestCardTimesAndBranch(t *testing.T) {
 	if c.Worktree != "y" || c.LastTS != last || c.FirstTS != last || c.Branch != "" {
 		t.Fatalf("no bundle: %+v", c)
 	}
+	if _, err := archive.Exec(`INSERT INTO tool_uses (session_id, agent_id, project, seq, ts, tool, summary, input, is_error, result_head)
+          VALUES (?, '', 'p', 0, '2026-10-15T07:30:00Z', 'Bash', '', '', 0, '')`, id); err != nil {
+		t.Fatal(err)
+	}
+	if c = one(t, archive, live, base, id); c.FirstTS != "2026-10-15T07:30:00Z" {
+		t.Fatalf("first turn still running: %+v", c)
+	}
 	manifest := filepath.Join(base, "bundles", "s", id, "bundle.json")
 	mustWrite(t, manifest, `{"branch":"main","started":"2026-10-15T07:00:00Z"}`)
 	if c = one(t, archive, live, base, id); c.Branch != "main" || c.FirstTS != "2026-10-15T07:00:00Z" {
 		t.Fatalf("bundle: %+v", c)
 	}
 	mustWrite(t, manifest, `{"branch":"HEAD"}`)
-	if c = one(t, archive, live, base, id); c.Branch != "" || c.FirstTS != last {
+	if c = one(t, archive, live, base, id); c.Branch != "" || c.FirstTS != "2026-10-15T07:30:00Z" {
 		t.Fatalf("detached: %+v", c)
 	}
 }

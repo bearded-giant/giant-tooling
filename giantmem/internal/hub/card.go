@@ -67,7 +67,10 @@ func card(archive, live *sql.DB, archiveBase string, files map[string][]string, 
 		return c, err
 	}
 	c.LastTS = last.UTC().Format(time.RFC3339)
-	c.FirstTS = c.LastTS
+	// a session has no bundle until its first turn ends
+	if err := archive.QueryRow(`SELECT COALESCE(MIN(ts), ?) FROM tool_uses WHERE session_id = ? AND ts <> ''`, c.LastTS, id).Scan(&c.FirstTS); err != nil {
+		return c, err
+	}
 	if b, err := LoadBundle(archiveBase, id); err == nil {
 		if b.Started != "" {
 			c.FirstTS = b.Started
