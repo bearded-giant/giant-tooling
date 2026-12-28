@@ -143,6 +143,12 @@ def strip_section(text, header):
     return "\n".join(out).rstrip() + "\n"
 
 
+def replace_section(text, header, body):
+    """a second pause must not leave the first one's notes behind."""
+    kept = strip_section(text, header) if header in text.splitlines() else text
+    return append_section(kept, header, body)
+
+
 def section_body(text, header):
     """return lines of `header` section (for surfacing resumption notes)."""
     lines, grab, out = text.splitlines(), False, []
@@ -573,10 +579,10 @@ def cmd_pause(a, cwd):
     note = a.note or "<!-- fill: what was in progress, next steps, blockers -->"
     pstate = a.paused_state or "<!-- fill: last known working state, partial work not captured elsewhere -->"
     pp = proposal_path(fdir)
-    edit_file(pp, lambda t: append_section(fm_set(fm_set(t, "status", "paused"), "paused", today),
-                                           "## Resumption Notes", note))
+    edit_file(pp, lambda t: replace_section(fm_set(fm_set(t, "status", "paused"), "paused", today),
+                                            "## Resumption Notes", note))
     edit_file(os.path.join(fdir, "facts.md"),
-              lambda t: append_section(t, "## Paused State", pstate))
+              lambda t: replace_section(t, "## Paused State", pstate))
     _save_feature_status(fd, fjson, name, status="paused", last_session=today)
     entry = fjson.get(name, {})
     idx = move_index_row(os.path.join(fd, "_index.md"), name, "paused",

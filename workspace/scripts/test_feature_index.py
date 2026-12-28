@@ -128,3 +128,11 @@ def test_new_scaffolds_decisions_log(tmp_path, capsys, monkeypatch):
     text = (fd / "foo" / "decisions.md").read_text()
     assert text.startswith("---\ntype: notes\nfeature: foo\n")
     assert "| # | decision | options | choice | by | why |\n|---|---|---|---|---|---|\n" in text
+
+
+def test_a_second_pause_replaces_the_first_notes():
+    text = "# foo\n\n## Resumption Notes\n\nold\n\n## Scope\n\nkeep\n"
+    text = feature.replace_section(text, "## Resumption Notes", "new")
+    assert feature.section_body(text, "## Resumption Notes") == "new"
+    assert "old" not in text and "keep" in text
+    assert feature.replace_section("# foo\n", "## X", "y") == "# foo\n\n## X\n\ny\n"
