@@ -145,4 +145,10 @@ echo x >"$tmp/wiz/.env"
 check "bootstrap: a tracked file is kept" '__wt_tracked_file "$origin" "$tmp/wiz/package.json"'
 check "bootstrap: an untracked file is copied" '! __wt_tracked_file "$origin" "$tmp/wiz/.env"'
 
+mkdir -p "$tmp/gt/workspace/scripts" "$tmp/feat/.giantmem/features"
+echo 'import sys; print(*sys.argv[1:])' >"$tmp/gt/workspace/scripts/feature.py"
+new_feature() { GIANT_TOOLING_DIR="$tmp/gt" __wt_create_feature ti "$1" "$tmp/feat" | tail -1; }
+check "feature: plain branch keeps its name" '[ "$(new_feature auth)" = "--cwd $tmp/feat new auth --branch=auth --skip-checkout" ]'
+check "feature: slashed branch names it by the last segment" '[ "$(new_feature fix/auth)" = "--cwd $tmp/feat new auth --branch=fix/auth --skip-checkout" ]'
+
 exit $fail

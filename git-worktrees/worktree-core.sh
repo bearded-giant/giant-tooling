@@ -308,8 +308,9 @@ __wt_create_feature() {
         [ "$branch" = "$b" ] && return 0
     done
 
-    echo "Creating initial workspace feature '$branch'"
-    python3 "$feature_py" --cwd "$target_dir" new "$branch" --skip-checkout
+    local name="${branch##*/}"
+    echo "Creating initial workspace feature '$name'"
+    python3 "$feature_py" --cwd "$target_dir" new "$name" --branch="$branch" --skip-checkout
 }
 
 # ---------------------------------------------------------------------------
@@ -1037,7 +1038,7 @@ __wt_gc_one() {
     esac
     [ -n "$head" ] && case "$shas" in *"$head"*) merged=1 ;; esac
 
-    local meta="$path/.giantmem/features/$branch/meta.json"
+    local meta="$path/.giantmem/features/${branch##*/}/meta.json"
     [ -f "$meta" ] && status=$(sed -n 's/.*"status": *"\([a-z_]*\)".*/\1/p' "$meta" | head -1)
 
     local reason
