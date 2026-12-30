@@ -19,7 +19,7 @@ wt_adopt /path/to/existing/repo      # convert an existing clone in place
 {prefix} <branch>                    # switch to or create a worktree (local branch only)
 {prefix} <branch> --push             # ...and push the new branch to origin
 {prefix}l                            # list worktrees
-{prefix}r <branch>                   # remove (sweeps .giantmem into live.db first, prunes its claude session dirs after)
+{prefix}r <branch>... [-f]           # remove (sweeps .giantmem into live.db, keeps a copy, prunes its claude session dirs after)
 {prefix}gc [--dry-run]               # remove Claude-made worktrees that are finished (see below)
 ```
 
@@ -111,7 +111,7 @@ After `wt_register {prefix}` runs (from a sourced `wt-*.sh`), these functions ex
 | `{prefix}b` | list branches |
 | `{prefix}s` | status across worktrees |
 | `{prefix}a <branch> [base] [--push]` | add worktree explicitly (local-only unless `--push`/`-p`) |
-| `{prefix}r <branch>` | remove worktree (sweeps `.giantmem/` into `live.db` first; afterwards ingests session transcripts and deletes the worktree's `~/.claude/projects` dirs with `giantmem session prune-orphans --under`; `WT_KEEP_CLAUDE_SESSIONS=1` skips that, for a machine that only mirrors `~/.claude/projects`) |
+| `{prefix}r <branch>... [-f]` | remove one or more worktrees. One with uncommitted files is refused and lists them; `-f` discards them and skips the confirmation. `.giantmem/` is swept into `live.db`, then moved to `~/giantmem_removed/<project>/<branch>-<timestamp>/` (`WT_REMOVED_DIR` overrides), since the sweep skips binaries and big files. Nothing prunes that folder. Afterwards it ingests session transcripts and deletes the worktree's `~/.claude/projects` dirs with `giantmem session prune-orphans --under`; `WT_KEEP_CLAUDE_SESSIONS=1` skips that, for a machine that only mirrors `~/.claude/projects`. Test: `test-remove.sh` |
 | `{prefix}gc [--dry-run]` | remove Claude-made worktrees that are finished; see [Claude-made worktrees](#claude-made-worktrees) |
 | `{prefix}rn <old> <new>` | rename worktree |
 | `{prefix}p` / `{prefix}pr` | pull / pull --rebase |
@@ -131,7 +131,7 @@ Workspace aliases (when `WS_BASE` set in config): `{ws}`, `{ws}sync`, `{ws}compl
 
 When a worktree gets created from a Claude Code shell (`CLAUDECODE` is set), setup drops a `claude-created` marker into the worktree's git admin dir (`.bare/worktrees/<name>/`), so it never shows up in the checkout. Worktrees the harness makes under `.claude/worktrees/` count as Claude-made too, except tidelock runs (`tidelock/*` branches), which `tidelock archive` owns.
 
-`{prefix}gc` removes a Claude-made worktree once it's finished: its MR/PR merged with the local tip as the merged head (checked with `gh` for GitHub origins, `glab` otherwise), or its feature (`.giantmem/features/<name>/meta.json`) is `complete` or `abandoned`. It leaves the worktree alone when it has uncommitted changes outside `.giantmem/`, when any process has its cwd inside it (a shell, an editor, a live Claude session), or when any feature in its `.giantmem/features/` that isn't `complete` or `abandoned` still has an open `- [ ]` task in `tasks.md` (the seeded `- [ ] 1.1 ...` placeholder doesn't count). That last one covers a feature that ships as several PRs from one worktree: the first merge isn't the end of it, and its docs live only there. Removal goes through `{prefix}r`, so `.giantmem/` gets swept into `live.db` first. A merged branch is deleted after; a branch whose feature closed without a merge stays. Worktrees you make yourself never carry the marker, so gc never touches them. `wt_gc [--dry-run]` runs it for every registered project. Two gc runs on the same repo never overlap: the second one sees `.bare/wt-gc.lock` and skips, and a lock older than 10 minutes counts as stale.
+`{prefix}gc` removes a Claude-made worktree once it's finished: its MR/PR merged with the local tip as the merged head (checked with `gh` for GitHub origins, `glab` otherwise), or its feature (`.giantmem/features/<name>/meta.json`) is `complete` or `abandoned`. It leaves the worktree alone when it has uncommitted changes outside `.giantmem/`, when any process has its cwd inside it (a shell, an editor, a live Claude session), or when any feature in its `.giantmem/features/` that isn't `complete` or `abandoned` still has an open `- [ ]` task in `tasks.md` (the seeded `- [ ] 1.1 ...` placeholder doesn't count). That last one covers a feature that ships as several PRs from one worktree: the first merge isn't the end of it, and its docs live only there. Removal goes through `{prefix}r`, so `.giantmem/` gets swept into `live.db` and kept in `~/giantmem_removed/` (harness worktrees under `.claude/worktrees/` are only swept). A merged branch is deleted after; a branch whose feature closed without a merge stays. Worktrees you make yourself never carry the marker, so gc never touches them. `wt_gc [--dry-run]` runs it for every registered project. Two gc runs on the same repo never overlap: the second one sees `.bare/wt-gc.lock` and skips, and a lock older than 10 minutes counts as stale.
 
 ### Renaming a prefix
 

@@ -6,6 +6,7 @@ tmp=$(cd "$(mktemp -d)" && pwd -P)
 holder=""
 trap '[ -n "$holder" ] && kill "$holder" 2>/dev/null; rm -rf "$tmp"' EXIT
 unset TMUX CLAUDECODE
+export WT_REMOVED_DIR="$tmp/removed"
 fail=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 

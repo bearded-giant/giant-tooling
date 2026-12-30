@@ -883,20 +883,59 @@ __wt_add() {
 
 __wt_remove() {
     local prefix="$1"; shift
-    local base=$(__wt_config "$prefix" BASE)
-    local last_file=$(__wt_config "$prefix" LAST_FILE)
+    local arg force="" failed=0
+    local -a names=()
 
-    if [ -z "$1" ]; then
-        echo "Usage: ${prefix}r <branch-name> [-f|--force]"
+    for arg in "$@"; do
+        case "$arg" in
+            -f|--force) force="--force" ;;
+            -*) echo "Unknown option: $arg"; return 1 ;;
+            *) names+=("$arg") ;;
+        esac
+    done
+    if [ ${#names[@]} -eq 0 ]; then
+        echo "Usage: ${prefix}r <branch-name>... [-f|--force]"
         return 1
     fi
 
-    local branch_name="$1"
-    local worktree_dir="$base/$branch_name"
-    local workspace_source="$worktree_dir/.giantmem"
-    [ ! -d "$workspace_source" ] && workspace_source="$worktree_dir/scratch"
+    for arg in "${names[@]}"; do
+        __wt_remove_one "$prefix" "$arg" "$force" || failed=1
+    done
+    return $failed
+}
 
-    if [ "$2" != "-f" ] && [ "$2" != "--force" ]; then
+__wt_remove_one() {
+    local prefix="$1" branch_name="$2" force="$3"
+    local base=$(__wt_config "$prefix" BASE)
+    local last_file=$(__wt_config "$prefix" LAST_FILE)
+    local worktree_dir="$base/$branch_name"
+
+    if [ ! -d "$worktree_dir" ]; then
+        echo "No worktree '$branch_name' in $base: already removed, or the name is wrong"
+        return 0
+    fi
+    if [ ! -e "$worktree_dir/.git" ]; then
+        echo "Error: $worktree_dir is a plain directory, not a worktree. Left as is."
+        return 1
+    fi
+
+    local dirty
+    dirty=$(git -C "$worktree_dir" status --porcelain -- . ':!.giantmem' ':!scratch') || {
+        echo "Error: Cannot read git status of '$branch_name'. Nothing removed."
+        return 1
+    }
+    if [ -n "$dirty" ]; then
+        if [ -z "$force" ]; then
+            echo "Error: '$branch_name' has uncommitted files. Nothing removed."
+            echo "$dirty"
+            echo "Hint: '${prefix}r $branch_name --force' discards them for good"
+            return 1
+        fi
+        echo "Discarding uncommitted files in '$branch_name':"
+        echo "$dirty"
+    fi
+
+    if [ -z "$force" ]; then
         echo "Are you sure you want to delete worktree '$branch_name'? (y/N)"
         read -r response
         if [[ ! "$response" =~ ^[Yy]$ ]]; then
@@ -905,8 +944,13 @@ __wt_remove() {
         fi
     fi
 
-    # sweep workspace into live.db before removal — content survives in
-    # live_docs even after the worktree dir is gone.
+    cd "$base/.bare" || {
+        echo "Error: Cannot access bare repository"
+        return 1
+    }
+
+    local workspace_source="$worktree_dir/.giantmem" saved=""
+    [ ! -d "$workspace_source" ] && workspace_source="$worktree_dir/scratch"
     if [ -d "$workspace_source" ]; then
         if command -v giantmem >/dev/null 2>&1; then
             echo "Sweeping workspace into live.db..."
@@ -916,46 +960,40 @@ __wt_remove() {
                 return 1
             fi
         else
-            echo "WARN: giantmem not on PATH — skipping sweep. Workspace will be deleted unindexed."
+            echo "WARN: giantmem not on PATH, workspace not indexed"
         fi
-        rm -rf "$workspace_source"
+        # the sweep skips binaries and big files; kept outside ~/giantmem_archive, which ingest reads
+        saved="${WT_REMOVED_DIR:-$HOME/giantmem_removed}/$(basename "$base")/${branch_name//\//-}-$(date +%Y%m%d_%H%M%S)"
+        if ! mkdir -p "${saved%/*}" || ! mv "$workspace_source" "$saved"; then
+            echo "Error: Cannot move workspace to $saved. Nothing removed."
+            return 1
+        fi
     fi
 
-    cd "$base/.bare" || {
-        echo "Error: Cannot access bare repository"
-        return 1
-    }
-
-    local force=""
-    if [ "$2" = "-f" ] || [ "$2" = "--force" ]; then
-        force="--force"
-    fi
-
-    if git worktree remove $force "../$branch_name" 2>&1; then
-        echo "Removed worktree '$branch_name'"
-        git worktree prune
-
-        # ingest first so the text stays searchable; WT_KEEP_CLAUDE_SESSIONS=1 on a machine that only mirrors ~/.claude/projects, where a delete syncs back to the owner
-        if [ -z "${WT_KEEP_CLAUDE_SESSIONS:-}" ] && command -v giantmem >/dev/null 2>&1; then
-            if giantmem db ingest --sessions-only >/dev/null 2>&1; then
-                giantmem session prune-orphans --under "$worktree_dir" --delete --yes 2>/dev/null | tail -1
-            else
-                echo "WARN: session ingest failed; claude session history for '$branch_name' kept in ~/.claude/projects"
-            fi
+    if ! git worktree remove $force "$worktree_dir" 2>&1; then
+        if [ -n "$saved" ] && [ -d "$worktree_dir" ]; then
+            mv "$saved" "$workspace_source" && echo "Workspace put back"
         fi
-
-        if [ -f "$last_file" ]; then
-            local last_branch
-            last_branch=$(cat "$last_file")
-            if [ "$last_branch" = "$branch_name" ]; then
-                rm "$last_file"
-            fi
-        fi
-    else
         echo "Error: Failed to remove worktree '$branch_name'"
-        echo "Hint: Use '${prefix}r $branch_name --force' to force removal"
         return 1
     fi
+    echo "Removed worktree '$branch_name'"
+    [ -n "$saved" ] && echo "Workspace kept at $saved"
+    git worktree prune
+
+    # ingest first so the text stays searchable; WT_KEEP_CLAUDE_SESSIONS=1 on a machine that only mirrors ~/.claude/projects, where a delete syncs back to the owner
+    if [ -z "${WT_KEEP_CLAUDE_SESSIONS:-}" ] && command -v giantmem >/dev/null 2>&1; then
+        if giantmem db ingest --sessions-only >/dev/null 2>&1; then
+            giantmem session prune-orphans --under "$worktree_dir" --delete --yes 2>/dev/null | tail -1
+        else
+            echo "WARN: session ingest failed; claude session history for '$branch_name' kept in ~/.claude/projects"
+        fi
+    fi
+
+    if [ -f "$last_file" ] && [ "$(cat "$last_file")" = "$branch_name" ]; then
+        rm "$last_file"
+    fi
+    return 0
 }
 
 # ---------------------------------------------------------------------------
