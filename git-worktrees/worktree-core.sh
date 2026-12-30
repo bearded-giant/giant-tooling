@@ -1732,6 +1732,57 @@ wt_gc() {
     done
 }
 
+# wt_removed                      - list the .giantmem/ folders kept from removed worktrees, biggest first
+# wt_removed rm <name>... | --all - delete them, named as the list prints them
+wt_removed() {
+    local root="${WT_REMOVED_DIR:-$HOME/giantmem_removed}" usage="Usage: wt_removed [rm <name>... | rm --all]"
+    local d name response
+    local -a kept=() picked=()
+
+    for d in "$root"/*/*/; do
+        d="${d%/}"
+        [ -d "$d" ] && kept+=("${d#"$root"/}")
+    done
+
+    case "${1:-}" in
+        "") picked=("${kept[@]}") ;;
+        rm)
+            [ $# -gt 1 ] || { echo "$usage"; return 1; }
+            if [ "${*:2}" = "--all" ]; then
+                picked=("${kept[@]}")
+            else
+                for name in "${@:2}"; do
+                    # only a listed name: a path like ../x never reaches rm
+                    for d in "${kept[@]}"; do [ "$d" = "$name" ] && picked+=("$d") && continue 2; done
+                    echo "Error: '$name' is not in $root. Nothing deleted."
+                    return 1
+                done
+            fi ;;
+        *) echo "$usage"; return 1 ;;
+    esac
+    if [ ${#picked[@]} -eq 0 ]; then
+        echo "Nothing kept in $root"
+        return 0
+    fi
+
+    echo "$root:"
+    (cd "$root" && du -sk -- "${picked[@]}") | sort -rn |
+        awk -F'\t' '{ printf "%9.1f MB  %s\n", $1/1024, $2; t += $1 } END { printf "%9.1f MB  total, %d kept\n", t/1024, NR }'
+    [ "${1:-}" = rm ] || return 0
+
+    echo "Delete these for good? (y/N)"
+    read -r response
+    if [[ ! "$response" =~ ^[Yy]$ ]]; then
+        echo "Cancelled"
+        return 0
+    fi
+    for d in "${picked[@]}"; do
+        rm -rf "${root:?}/$d" || return 1
+        rmdir "$root/${d%%/*}" 2>/dev/null
+    done
+    echo "Deleted"
+}
+
 # ---------------------------------------------------------------------------
 # wt_rename_prefix - change a project's shell prefix in its wt-*.sh config
 # ---------------------------------------------------------------------------

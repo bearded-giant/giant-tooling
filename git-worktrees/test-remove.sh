@@ -65,4 +65,20 @@ check "slashed branch: removed, workspace kept" '[ ! -d "$tmp/proj/fix/k" ] && s
 trmr plain <<<y >/dev/null 2>&1; rc=$?
 check "plain directory: refused, left" '[ $rc -eq 1 ] && [ -d "$tmp/proj/plain" ]'
 
+list=$(wt_removed)
+check "wt_removed: lists every kept workspace and a total" '[ "$(grep -c " proj/" <<<"$list")" -eq 6 ] && grep -q "total, 6 kept" <<<"$list"'
+one=$(basename "$tmp"/removed/proj/one-*)
+wt_removed rm "proj/$one" <<<n >/dev/null
+check "wt_removed rm: no answer of y, nothing deleted" '[ -d "$tmp/removed/proj/$one" ]'
+wt_removed rm "proj/$one" <<<y >/dev/null
+check "wt_removed rm <name>: only that one deleted" '[ ! -d "$tmp/removed/proj/$one" ] && shot two'
+mkdir -p "$tmp/outside/x"
+wt_removed rm ../outside/x <<<y >/dev/null; rc=$?
+check "wt_removed rm: a path off the list is refused" '[ $rc -eq 1 ] && [ -d "$tmp/outside/x" ]'
+wt_removed rm <<<y >/dev/null; rc=$?
+check "wt_removed rm: no name deletes nothing" '[ $rc -eq 1 ] && shot two'
+wt_removed rm --all <<<y >/dev/null
+check "wt_removed rm --all: empty, folder itself stays" '[ -d "$tmp/removed" ] && [ -z "$(ls -A "$tmp/removed")" ]'
+check "wt_removed: says so when nothing is kept" 'wt_removed | grep -q "Nothing kept"'
+
 exit $fail

@@ -21,6 +21,8 @@ wt_adopt /path/to/existing/repo      # convert an existing clone in place
 {prefix}l                            # list worktrees
 {prefix}r <branch>... [-f]           # remove (sweeps .giantmem into live.db, keeps a copy, prunes its claude session dirs after)
 {prefix}gc [--dry-run]               # remove Claude-made worktrees that are finished (see below)
+wt_removed                           # list workspaces kept from removed worktrees, with sizes
+wt_removed rm <name>... | --all      # delete them, after a confirmation
 ```
 
 After step 2, `wt_init`, `wt_adopt`, and `wt_projects` exist in every shell. Run `wt_init` once per project. The wizard writes a `wt-{name}.sh` config file beside `worktree-core.sh`. To keep configs in a separate (e.g. private) dir, see [Install](#install) below.
@@ -111,7 +113,7 @@ After `wt_register {prefix}` runs (from a sourced `wt-*.sh`), these functions ex
 | `{prefix}b` | list branches |
 | `{prefix}s` | status across worktrees |
 | `{prefix}a <branch> [base] [--push]` | add worktree explicitly (local-only unless `--push`/`-p`) |
-| `{prefix}r <branch>... [-f]` | remove one or more worktrees. One with uncommitted files is refused and lists them; `-f` discards them and skips the confirmation. `.giantmem/` is swept into `live.db`, then moved to `~/giantmem_removed/<project>/<branch>-<timestamp>/` (`WT_REMOVED_DIR` overrides), since the sweep skips binaries and big files. Nothing prunes that folder. Afterwards it ingests session transcripts and deletes the worktree's `~/.claude/projects` dirs with `giantmem session prune-orphans --under`; `WT_KEEP_CLAUDE_SESSIONS=1` skips that, for a machine that only mirrors `~/.claude/projects`. Test: `test-remove.sh` |
+| `{prefix}r <branch>... [-f]` | remove one or more worktrees. One with uncommitted files is refused and lists them; `-f` discards them and skips the confirmation. `.giantmem/` is swept into `live.db`, then moved to `~/giantmem_removed/<project>/<branch>-<timestamp>/` (`WT_REMOVED_DIR` overrides), since the sweep skips binaries and big files. Nothing prunes that folder: `wt_removed` lists what is in it, `wt_removed rm` deletes. Afterwards it ingests session transcripts and deletes the worktree's `~/.claude/projects` dirs with `giantmem session prune-orphans --under`; `WT_KEEP_CLAUDE_SESSIONS=1` skips that, for a machine that only mirrors `~/.claude/projects`. Test: `test-remove.sh` |
 | `{prefix}gc [--dry-run]` | remove Claude-made worktrees that are finished; see [Claude-made worktrees](#claude-made-worktrees) |
 | `{prefix}rn <old> <new>` | rename worktree |
 | `{prefix}p` / `{prefix}pr` | pull / pull --rebase |
