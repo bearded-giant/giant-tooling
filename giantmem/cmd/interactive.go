@@ -55,6 +55,8 @@ type ui struct {
 	ctrlC  bool
 }
 
+var dbLabels = []string{"live.db (workspace docs, artifacts)", "archives.db (sessions, tool calls, MRs)"}
+
 type choice struct {
 	label string
 	run   func() error
@@ -68,6 +70,12 @@ func isInteractive() bool {
 		}
 	}
 	return true
+}
+
+func newKeyMap() *huh.KeyMap {
+	km := huh.NewDefaultKeyMap()
+	km.Quit = key.NewBinding(key.WithKeys("ctrl+c", "esc"))
+	return km
 }
 
 func runInteractive(ctx context.Context) error {
@@ -85,9 +93,7 @@ func runInteractive(ctx context.Context) error {
 	if _, err := c.Initialize(ctx, req); err != nil {
 		return err
 	}
-	km := huh.NewDefaultKeyMap()
-	km.Quit = key.NewBinding(key.WithKeys("ctrl+c", "esc"))
-	u := &ui{ctx: ctx, c: c, keymap: km}
+	u := &ui{ctx: ctx, c: c, keymap: newKeyMap()}
 	fmt.Println(styleDim.Render("giantmem " + Version))
 	if err := u.home(); err != nil && !errors.Is(err, errBack) && !errors.Is(err, errQuit) {
 		return err
@@ -604,7 +610,7 @@ func (u *ui) reindex() error {
 }
 
 func (u *ui) query() error {
-	i, err := u.choose("Which database?", []string{"live.db (workspace docs, artifacts)", "archives.db (sessions, tool calls, MRs)"})
+	i, err := u.choose("Which database?", dbLabels)
 	if err != nil {
 		return err
 	}

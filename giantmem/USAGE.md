@@ -114,6 +114,21 @@ A report is the model's last text in a turn: the wrap-up with the open edges and
 
 If the recorded cwd no longer exists (e.g. you converted a regular repo to a bare-with-worktrees layout), `giantmem session resume` falls back to `<cwd>-wt/main` then `<cwd>-wt/master` automatically.
 
+## Query the databases
+
+`giantmem query` opens `live.db` or `archives.db` in [cellar](https://github.com/bearded-giant/cellar): schema tree, results grid, SQL editor. Pass SQL and it prints the rows instead. Everything is read-only, so writes error out.
+
+| Command | What it does |
+|---------|--------------|
+| `giantmem query` | pick a database, browse it in cellar |
+| `giantmem query --db archives` | skip the picker |
+| `giantmem query --schema` | every table in both databases with its columns |
+| `giantmem query --schema tool_uses` | one table's columns and types |
+| `giantmem query "select type, count(*) n from artifacts group by 1"` | run one statement, print a table; runs on `live.db`, or on `archives.db` when `live.db` lacks the table |
+| `giantmem query --json "select ts, input from tool_uses limit 5"` | rows as JSON with cells unclipped (the table view cuts them at 80 characters) |
+
+Output stops at 200 rows; `-n` raises it. Browsing needs a cellar with `--connect`, and it saves `giantmem-live` / `giantmem-archives` as read-only connections in cellar's own list.
+
 ## Tool calls and working files
 
 Claude's scratchpad and background task output live under `/private/tmp`, which macOS clears. The claude-code-config `session_bundle` hook copies them, plus subagent transcripts, workflow scripts, and the transcript itself, into `$GIANTMEM_ARCHIVE_BASE/bundles/<slug>/<session>/` with a `bundle.json` manifest. Ingest then indexes three things: every tool call (main thread and subagents) into `tool_uses`, what each session produced into `session_links`, and the bundle's scripts, patches, drafts, and logs as `bundle` docs that `giantmem find` searches like anything else. A scratchpad subdir holding a copied repo (a `go.mod`, `package.json`, `pyproject.toml`, or `Cargo.toml` beside a `.gitignore`) is archived but not indexed, so code searches land on the real repo. The GUI's **keep as snippet** copies a bundle file into `$GIANTMEM_ARCHIVE_BASE/snippets/` and logs its source link in `snippets/sources.tsv`. That folder stays local on purpose, since session scripts can hold tokens.

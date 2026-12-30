@@ -54,6 +54,7 @@ Install on macOS: `brew install fzf ripgrep bat jq`.
 ## Capabilities
 
 - `giantmem find` — FTS5 across live + sessions, merged + ranked. Auto-routes through `giantmemd` when available; `--no-daemon` bypasses.
+- `giantmem query [sql]`: read-only SQL on `live.db` and `archives.db`. No SQL opens cellar; `--schema [table]` lists tables and columns; `--json` for scripts.
 - `giantmem session list|show|find|resume|export|diff|prune-orphans` — find, resume, export, and diff Claude sessions; `resume` chdirs to the recorded cwd (falling back to the `cd` matcher) and exec's `claude --resume <uuid>`. `prune-orphans` lists (and with `--delete` removes) `~/.claude/projects` dirs whose every recorded cwd is gone — keeps any dir with a live cwd, never touches dirs with no recorded cwd.
 - `giantmem feature new|start|pause|complete|reopen|list|archive` — feature lifecycle. The five state verbs are thin wrappers over `workspace/scripts/feature.py` (same engine the `/new-feature` family of slash commands calls); `list` reads `features.json` natively; `archive` verifies a feature's files are in live.db, removes its dir, and flips status to archived.
 - `giantmem db ingest` — primarily ingests Claude session JSONLs into `archives.db`. The legacy snapshot-workspace pass (`workspace-md`/`domain-json`) is still registered but no longer fed by archiving; live.db is now the authoritative store for `.giantmem/` content.
