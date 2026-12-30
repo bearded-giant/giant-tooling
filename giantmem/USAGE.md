@@ -127,6 +127,27 @@ If the recorded cwd no longer exists (e.g. you converted a regular repo to a bar
 | `giantmem query "select type, count(*) n from artifacts group by 1"` | run one statement, print a table; runs on `live.db`, or on `archives.db` when `live.db` lacks the table |
 | `giantmem query --json "select ts, input from tool_uses limit 5"` | rows as JSON with cells unclipped (the table view cuts them at 80 characters) |
 
+Some queries to start from:
+
+```bash
+# cost per day and account
+giantmem query "select day, account, round(sum(cost_usd),2) usd from usage_daily group by 1,2 order by 1 desc limit 14"
+
+# open MRs giantmem has seen
+giantmem query "select url, title from mr_state where state = 'open' order by checked_at desc"
+
+# latest failed Bash calls
+giantmem query "select ts, summary from tool_uses where tool = 'Bash' and is_error = 1 order by ts desc limit 20"
+
+# full input of a session's calls, by session id prefix
+giantmem query --json "select seq, ts, input from tool_uses where session_id like '<id-prefix>%' order by seq"
+
+# docs per project
+giantmem query "select project, count(*) n from live_docs group by 1 order by 2 desc"
+```
+
+One statement sees one database, so a join has to stay inside `live.db` or `archives.db`. Quote the SQL in double quotes and string values in single quotes.
+
 Output stops at 200 rows; `-n` raises it. Browsing needs a cellar with `--connect`, and it saves `giantmem-live` / `giantmem-archives` as read-only connections in cellar's own list.
 
 ## Tool calls and working files
@@ -825,6 +846,13 @@ Claude session transcripts take their name from the `cwd` recorded in the transc
    giantmem session find "deadlock connection pool"
    ```
 
+7. "What tables and columns are in there, and how do I query them?"
+   ```
+   giantmem query --schema
+   giantmem query --schema tool_uses
+   giantmem query            # or browse them in cellar
+   ```
+
 ## Config
 
 | Env | Default | Effect |
@@ -839,9 +867,9 @@ The hook isn't firing on writes. Restart Claude Code so it re-reads `~/.claude/s
 echo '{"tool_name":"Write","tool_input":{"file_path":"<abspath>"},"cwd":"<repo>"}' | python3 ~/.claude/hooks/live_index.py
 ```
 
-Find returns nothing. Check the right DB exists: `ls -la ~/giantmem_archive/{archives,live}.db`. Run `giantmem stats` to confirm rows. For live rows specifically: `sqlite3 ~/giantmem_archive/live.db "SELECT COUNT(*) FROM live_docs"`. If empty, run `giantmem db index live ~/dev`.
+Find returns nothing. Check the right DB exists: `ls -la ~/giantmem_archive/{archives,live}.db`. Run `giantmem stats` to confirm rows. For live rows specifically: `giantmem query "select count(*) from live_docs"`. If empty, run `giantmem db index live ~/dev`.
 
 `giantmem session resume` says cwd is missing. The recorded cwd was deleted (likely a bare-repo migration). The CLI tries `<cwd>-wt/main` and `<cwd>-wt/master` automatically; if neither exists, fix the path manually or update the row's `cwd`.
 
-`giantmem db index migrate` lists nothing. No project pairs need consolidating. Sanity check: `sqlite3 ~/giantmem_archive/archives.db "SELECT DISTINCT project FROM documents ORDER BY project"`.
+`giantmem db index migrate` lists nothing. No project pairs need consolidating. Sanity check: `giantmem query -n 5000 "select distinct project from documents order by project"`.
 

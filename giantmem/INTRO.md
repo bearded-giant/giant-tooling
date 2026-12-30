@@ -16,10 +16,11 @@ This is the IC-facing intro. If you have never used `giantmem` before, read this
 
 Worktrees are a git layout. Workspaces are a directory of markdown plus a few JSON files. Memory is a SQLite FTS5 index plus a Claude Code hook. The dependency only goes up: a worktree does not know workspaces exist; a workspace does not know about the memory index. `giantmem` gives all three a single front door.
 
-## The five commands you will actually use
+## The six commands you will actually use
 
 ```
 giantmem find <query>            # search every workspace + archive + Claude session
+giantmem query                   # browse the databases read-only, or pass it SQL
 giantmem session resume <id>     # jump back into a buried Claude session
 giantmem worktree list           # what worktrees exist, which have a live workspace
 giantmem worktree remove <path>  # archive the workspace then delete the worktree
@@ -30,7 +31,7 @@ Type `giantmem --help` to see the rest. Every subcommand supports `-h`.
 
 ## Setup for a new IC
 
-1. Install: `cd ~/dev/giant-tooling/gm && make install`. Binary lands in `~/.local/bin/giantmem`.
+1. Install: `cd ~/dev/giant-tooling/giantmem && make install`. Binary lands in `~/.local/bin/giantmem`.
 2. Source the worktree shell library so the per-project shortcut functions (e.g. `cwt`, `cwtl`) bind in every shell. Print the line: `giantmem worktree shell-init`. Add the printed `source ...` line to your `.bashrc` / `.zshrc`.
 3. Optional: shell completion. `giantmem completion bash > ~/.bash_completion.d/giantmem`.
 
@@ -57,7 +58,7 @@ Three keystrokes is the daily driver, so pick `{prefix}` with some care. If you 
 
 You sit down to work on a feature. You type `mywt my-branch` and get dropped into a worktree. You run Claude Code there. Claude writes a few markdown files into `.giantmem/research/` and `.giantmem/plans/`. The Claude PostToolUse hook indexes each write into `~/giantmem_archive/live.db` instantly. You run `giantmem find "thing I half remember"` from anywhere on your machine and get a ranked list of every doc, archived doc, and Claude transcript that mentions it. You pick a session, run `giantmem session resume <id-prefix>`, and the CLI chdirs to the recorded cwd and runs `claude --resume <uuid>`. Nothing manual to track or migrate.
 
-When the feature is done you run `mywtr my-branch`, which calls `giantmem worktree remove` under the hood. The `.giantmem/` directory is moved into `~/giantmem_archive/{project}/{timestamp}/` (and `archives.db` gets the rows), then the worktree is deleted. The docs are still searchable forever.
+When the feature is done you run `mywtr my-branch`, which calls `giantmem worktree remove` under the hood. Every file in `.giantmem/` is captured in `live.db`, then the worktree is deleted. The docs are still searchable forever.
 
 ## Where the pieces live
 
@@ -74,7 +75,7 @@ The three repos are intentionally separate so each can change without dragging t
 
 ## Common confusions
 
-The `.giantmem/` directory inside a worktree is the **workspace**. It holds plans, research, reviews, etc. Do not confuse it with `~/giantmem_archive/`, which is the **archive root** holding moved-out workspaces and the SQLite databases.
+The `.giantmem/` directory inside a worktree is the **workspace**. It holds plans, research, reviews, etc. Do not confuse it with `~/giantmem_archive/`, which is the **archive root** holding the SQLite databases.
 
 Per-project shortcuts (`cwt`, `cwtl`, ...) are shell functions sourced from `wt-{prefix}.sh`. They cannot be replaced by the Go binary because they `cd`. Keep them in your shell rc. `giantmem worktree` exists for setup, reporting, and lifecycle, not for the daily branch-switch flow.
 

@@ -43,6 +43,20 @@ giantmem find "jwt refresh" --since 7d
 giantmem find "jwt refresh" --until 1d
 ```
 
+## `giantmem query`: read-only SQL
+
+For questions the search verbs can't answer. Without `--db`, SQL runs on `live.db`, or on `archives.db` when `live.db` lacks the table.
+
+```bash
+giantmem query                                      # browse either database in cellar
+giantmem query --schema                             # tables and columns in both
+giantmem query --schema tool_uses                   # one table, with types
+giantmem query "select type, count(*) n from artifacts group by 1"
+giantmem query --json -n 1000 "select session_id, ts, input from tool_uses where tool = 'Bash' order by ts desc"
+```
+
+More examples: [USAGE.md](../giantmem/USAGE.md#query-the-databases).
+
 ## `giantmem artifact` — typed artifact query
 
 Separate from content search. Queries `artifacts.json` by frontmatter (type, status, feature, domain, repo, branch, scope, lifecycle). Cross-repo with `--repo all`.

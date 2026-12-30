@@ -94,6 +94,10 @@ giantmem stats                              # counts by project / source / dir_t
 giantmem usage --since 7d                   # tokens + cost per day by account and model
 giantmem usage prices --fetch               # refresh per-model prices from Anthropic's pricing page
 
+giantmem query                              # browse live.db / archives.db in cellar, read-only
+giantmem query --schema [table]             # tables and columns
+giantmem query "select type, count(*) n from artifacts group by 1"  # one statement, printed as a table (--json for scripts)
+
 giantmem session list -p chat-orchestrator  # recent sessions for a project (LIKE)
 giantmem session find "hub and spoke"       # FTS over session transcripts
 giantmem session resume <id-prefix>         # cd cwd, exec claude --resume <uuid>
