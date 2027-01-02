@@ -15,7 +15,7 @@ import os
 import re
 import subprocess
 import sys
-from datetime import date
+from datetime import date, datetime
 from typing import NoReturn
 
 PAIRED_MAP = {
@@ -113,13 +113,20 @@ def fm_remove(text, key):
     return "\n".join(out) + ("\n" if text.endswith("\n") else "")
 
 
+def now_iso():
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
 def edit_file(path, fn):
     if not os.path.exists(path):
         return False
     # read BEFORE opening for write — open(path, "w") truncates immediately,
     # so inlining the read as the write() argument wipes the file
     text = open(path).read()
-    open(path, "w").write(fn(text))
+    new = fn(text)
+    if new != text:
+        new = fm_set(new, "updated", now_iso())
+    open(path, "w").write(new)
     return True
 
 
@@ -255,15 +262,15 @@ def reindex_and_pin(cwd, name):
 
 
 # ---- templates (new) ----
-def proposal_md(name, status, today, discovery):
+def proposal_md(name, status, now, discovery):
     title = title_of(name)
     if status == "in_progress":
         return f"""---
 type: proposal
 feature: {name}
 status: ready
-created: {today}
-updated: {today}
+created: {now}
+updated: {now}
 ---
 
 # Proposal: {title}
@@ -302,8 +309,8 @@ On `/complete-feature`, deltas merge into `.giantmem/specs/{{domain}}/spec.md` (
 type: proposal
 feature: {name}
 status: draft
-created: {today}
-updated: {today}
+created: {now}
+updated: {now}
 ---
 
 # Proposal: {title}
@@ -334,13 +341,13 @@ Out of scope:
 """
 
 
-def tasks_md(name, today):
+def tasks_md(name, now):
     return f"""---
 type: tasks
 feature: {name}
 status: draft
-created: {today}
-updated: {today}
+created: {now}
+updated: {now}
 ---
 
 # Tasks
@@ -360,13 +367,13 @@ line tags: (dep N.M) (mr <repo>#N) (sha <hex>) (me: daily <id>) (decide: <doc pa
 """
 
 
-def facts_md(name, today, branch, base, paired, cpb, cpw, cpbase):
+def facts_md(name, now, branch, base, paired, cpb, cpw, cpbase):
     return f"""---
 type: facts
 feature: {name}
 status: ready
-created: {today}
-updated: {today}
+created: {now}
+updated: {now}
 ---
 
 # {name} facts
@@ -408,28 +415,28 @@ new:
 """
 
 
-def notes_md(name, today):
+def notes_md(name, now):
     return f"""---
 type: notes
 feature: {name}
 status: living
 lifecycle: durable
-created: {today}
-updated: {today}
+created: {now}
+updated: {now}
 ---
 
 <!-- living cheat sheet for this feature: append reusable commands, queries, identifiers, env vars, scripts as we cover them during work. free-form, append-only, silent (no chat announcement). see skill: feature-management § living feature notes. -->
 """
 
 
-def decisions_md(name, today):
+def decisions_md(name, now):
     return f"""---
 type: notes
 feature: {name}
 status: living
 lifecycle: durable
-created: {today}
-updated: {today}
+created: {now}
+updated: {now}
 ---
 
 # Decisions
@@ -454,7 +461,7 @@ def cmd_new(a, cwd):
     fdir = os.path.join(fd, name)
     if os.path.exists(os.path.join(fdir, "meta.json")):
         fail(f"feature '{name}' already exists ({fdir})")
-    today = date.today().isoformat()
+    today, now = date.today().isoformat(), now_iso()
     fjson, fjson_path = load_features(fd)
     status = "pending" if any(f.get("status") == "in_progress" for f in fjson.values()) else "in_progress"
 
@@ -485,11 +492,11 @@ def cmd_new(a, cwd):
                 run(["git", "-C", bare, "worktree", "add", "-b", cpb, f"../{cpb}", f"origin/{cpbase}"])
 
     os.makedirs(os.path.join(fdir, "specs"), exist_ok=True)
-    open(os.path.join(fdir, "proposal.md"), "w").write(proposal_md(name, status, today, a.discovery))
-    open(os.path.join(fdir, "tasks.md"), "w").write(tasks_md(name, today))
-    open(os.path.join(fdir, "facts.md"), "w").write(facts_md(name, today, branch, base, paired, cpb, cpw, cpbase))
-    open(os.path.join(fdir, f"{name}-notes.md"), "w").write(notes_md(name, today))
-    open(os.path.join(fdir, "decisions.md"), "w").write(decisions_md(name, today))
+    open(os.path.join(fdir, "proposal.md"), "w").write(proposal_md(name, status, now, a.discovery))
+    open(os.path.join(fdir, "tasks.md"), "w").write(tasks_md(name, now))
+    open(os.path.join(fdir, "facts.md"), "w").write(facts_md(name, now, branch, base, paired, cpb, cpw, cpbase))
+    open(os.path.join(fdir, f"{name}-notes.md"), "w").write(notes_md(name, now))
+    open(os.path.join(fdir, "decisions.md"), "w").write(decisions_md(name, now))
 
     fe ={"enabled": True, "branch": cpb, "base_branch": cpbase, "worktree": cpw} if paired else {"enabled": False}
     meta = {"name": name, "status": status, "branch": branch or "", "base_branch": base or "",

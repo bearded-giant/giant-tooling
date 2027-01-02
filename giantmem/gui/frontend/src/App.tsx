@@ -2909,7 +2909,7 @@ function HybridRow({
       <div className="row-head">
         <TypeChip type={a.type} onType={onType} />
         <span className="row-title">{a.path.split("/").pop()}</span>
-        {a.updated && <span className="row-meta">{a.updated}</span>}
+        {a.updated && <span className="row-meta">{formatTime(a.updated)}</span>}
       </div>
       <div className="row-path">
         {[a.repo, a.feature].filter(Boolean).join(" · ")} · {a.path}

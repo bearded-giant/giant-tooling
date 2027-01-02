@@ -37,7 +37,7 @@ import json
 import argparse
 import subprocess
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime
 from dataclasses import dataclass
 
 
@@ -198,7 +198,7 @@ def backfill_md(path: Path, spec: ArtifactSpec, repo: str, branch: str,
     if not needs_backfill(fm) and not (spec.feature and "feature" not in fm):
         return False
 
-    mtime = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).strftime("%Y-%m-%d")
+    mtime = datetime.fromtimestamp(path.stat().st_mtime).astimezone().isoformat(timespec="seconds")
     new_fm = build_frontmatter(spec, repo, branch, fm, mtime)
     new_text = render_frontmatter(new_fm) + body
 
@@ -232,7 +232,7 @@ def backfill_json(path: Path, spec: ArtifactSpec, repo: str, branch: str,
     if required_present:
         return False
 
-    mtime = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).strftime("%Y-%m-%d")
+    mtime = datetime.fromtimestamp(path.stat().st_mtime).astimezone().isoformat(timespec="seconds")
     merged = build_frontmatter(spec, repo, branch, {}, mtime)
     for k, v in merged.items():
         data.setdefault(k, v)

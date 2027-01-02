@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/bearded-giant/giant-tooling/giantmem/internal/artifacts"
@@ -38,7 +39,7 @@ func getStatsHandler(_ context.Context, _ mcp.CallToolRequest, args getStatsArgs
 	}
 
 	now := time.Now().UTC()
-	today := now.Format("2006-01-02")
+	today := now.Local().Format("2006-01-02")
 
 	p := statsPayload{
 		Total:       len(rows),
@@ -59,7 +60,7 @@ func getStatsHandler(_ context.Context, _ mcp.CallToolRequest, args getStatsArgs
 		p.ByLifecycle[lc]++
 		p.ByStatus[a.Status]++
 		p.ByRepo[a.Repo]++
-		if a.Updated == today {
+		if strings.HasPrefix(a.Updated, today) {
 			p.RecentWrites24h++
 		}
 	}

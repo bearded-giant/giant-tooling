@@ -146,7 +146,7 @@ def parse_delta(path: Path, domain: str) -> Delta:
     return delta
 
 
-def load_or_init_source(workspace: Path, domain: str, today: str,
+def load_or_init_source(workspace: Path, domain: str, now: str,
                        repo: str, branch: str) -> Spec:
     path = workspace / "specs" / domain / "spec.md"
     if not path.exists():
@@ -157,8 +157,8 @@ def load_or_init_source(workspace: Path, domain: str, today: str,
             "status": "done",
             "repo": repo,
             "branch": branch,
-            "created": today,
-            "updated": today,
+            "created": now,
+            "updated": now,
         }
         body_prefix = (
             f"\n# {domain} Specification\n\n"
@@ -199,8 +199,8 @@ def split_requirements_block(body: str):
     return prefix, requirements, suffix
 
 
-def render_source(spec: Spec, today: str) -> str:
-    spec.frontmatter["updated"] = today
+def render_source(spec: Spec, now: str) -> str:
+    spec.frontmatter["updated"] = now
     out = render_frontmatter(spec.frontmatter)
     out += spec.body_prefix.rstrip() + "\n\n"
     for name in sorted(spec.requirements.keys()):
@@ -240,13 +240,13 @@ def apply_delta(spec: Spec, delta: Delta):
     return added, modified, removed, skipped
 
 
-def flip_delta_status(path: Path, today: str):
+def flip_delta_status(path: Path, now: str):
     text = path.read_text()
     fm, body = parse_frontmatter(text)
     if fm.get("status") == "done":
         return
     fm["status"] = "done"
-    fm["updated"] = today
+    fm["updated"] = now
     path.write_text(render_frontmatter(fm) + body)
 
 
@@ -369,6 +369,7 @@ def main():
 
     repo, branch = detect_repo(ws)
     today = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
+    now = datetime.now().astimezone().isoformat(timespec="seconds")
 
     print(f"feature: {args.feature}")
     print(f"domains: {', '.join(d.domain for d in deltas)}")
@@ -377,7 +378,7 @@ def main():
 
     results = []
     for d in deltas:
-        spec = load_or_init_source(ws, d.domain, today, repo, branch)
+        spec = load_or_init_source(ws, d.domain, now, repo, branch)
         added, modified, removed, skipped = apply_delta(spec, d)
         results.append((added, modified, removed, skipped))
         print(f"  {d.domain}: +{added} ~{modified} -{removed} (skipped idempotent: {skipped})")
@@ -385,8 +386,8 @@ def main():
             continue
         target = ws / "specs" / d.domain / "spec.md"
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(render_source(spec, today))
-        flip_delta_status(d.path, today)
+        target.write_text(render_source(spec, now))
+        flip_delta_status(d.path, now)
 
     if args.dry_run:
         print("\n(dry-run: no files written)")

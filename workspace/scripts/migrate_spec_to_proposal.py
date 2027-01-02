@@ -26,7 +26,7 @@ import re
 import sys
 import argparse
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime
 
 
 def parse_frontmatter(text: str) -> tuple[dict, str, str]:
@@ -93,7 +93,7 @@ def split_requirements_section(body: str) -> tuple[str, str]:
 
 
 def make_delta_spec(req_section: str, feature: str, domain: str,
-                    repo: str, branch: str, today: str) -> str:
+                    repo: str, branch: str, now: str) -> str:
     """Convert a legacy Requirements block into ADDED Requirements delta-spec."""
     if not req_section.startswith("## "):
         req_section = "## " + req_section.lstrip("# ").strip()
@@ -113,8 +113,8 @@ def make_delta_spec(req_section: str, feature: str, domain: str,
         "status": "ready",
         "repo": repo,
         "branch": branch,
-        "created": today,
-        "updated": today,
+        "created": now,
+        "updated": now,
     }
     return render_frontmatter(fm) + f"\n# Delta for {domain}\n\n" + body
 
@@ -156,14 +156,14 @@ def migrate_feature(feature_dir: Path, workspace_dir: Path, repo: str, branch: s
     text = spec_path.read_text()
     fm, _, body = parse_frontmatter(text)
 
-    today = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
-    fm.setdefault("created", today)
+    now = datetime.now().astimezone().isoformat(timespec="seconds")
+    fm.setdefault("created", now)
     fm["type"] = "proposal"
     fm.setdefault("feature", name)
     fm.setdefault("repo", repo)
     fm.setdefault("branch", branch)
     fm.setdefault("status", "ready")
-    fm["updated"] = today
+    fm["updated"] = now
 
     new_body, req_section = (body, "") if not do_split else split_requirements_section(body)
     domain = domain_override or name
@@ -187,7 +187,7 @@ def migrate_feature(feature_dir: Path, workspace_dir: Path, repo: str, branch: s
 
     if req_section.strip() and delta_path is not None:
         delta_path.parent.mkdir(parents=True, exist_ok=True)
-        delta_path.write_text(make_delta_spec(req_section, name, domain, repo, branch, today))
+        delta_path.write_text(make_delta_spec(req_section, name, domain, repo, branch, now))
         print(f"  {name}: extracted Requirements -> {delta_path.relative_to(workspace_dir)}")
 
     spec_path.unlink()

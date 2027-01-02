@@ -708,8 +708,8 @@ func runArtifactStale(cmd *cobra.Command, args []string) error {
 		if a.Updated == "" {
 			continue
 		}
-		t, err := time.Parse("2006-01-02", a.Updated)
-		if err != nil {
+		t := artifacts.ParseArtifactDate(a.Updated)
+		if t.IsZero() {
 			continue
 		}
 		if t.Before(threshold) {

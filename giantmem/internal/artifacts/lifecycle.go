@@ -94,7 +94,7 @@ func IsStale(a Artifact, now time.Time) bool {
 	if threshold == 0 {
 		return false
 	}
-	updated := parseArtifactDate(a.Updated)
+	updated := ParseArtifactDate(a.Updated)
 	if updated.IsZero() {
 		return false
 	}
@@ -124,16 +124,16 @@ func IsDurableStale(a Artifact, now time.Time) bool {
 	if threshold == 0 {
 		return false
 	}
-	updated := parseArtifactDate(a.Updated)
+	updated := ParseArtifactDate(a.Updated)
 	if updated.IsZero() {
 		return false
 	}
 	return now.Sub(updated) >= threshold
 }
 
-// parseArtifactDate accepts either YYYY-MM-DD or RFC3339, returns zero
+// ParseArtifactDate accepts either YYYY-MM-DD or RFC3339, returns zero
 // Time on parse failure.
-func parseArtifactDate(s string) time.Time {
+func ParseArtifactDate(s string) time.Time {
 	if s == "" {
 		return time.Time{}
 	}
